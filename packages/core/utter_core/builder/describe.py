@@ -14,7 +14,7 @@ from typing import Any
 from utter_core.builder.contracts import CONTRACT_VERSION
 from utter_core.builder.store import WorkflowStore
 from utter_core.builder.verify import topological_order
-from utter_core.engine_support import action_protocol_version
+from utter_core.engine_support import action_protocol_version, trace_protocol_version
 
 _PLACEHOLDERS = {
     "string": "<string>", "number": 0, "integer": 0,
@@ -157,6 +157,7 @@ def describe_workflow(store: WorkflowStore) -> dict[str, Any]:
         "required_capabilities": {cap: {"tools": sorted(tools)} for cap, tools in capabilities.items()},
         "contract_version": CONTRACT_VERSION,
         "action_protocol_version": action_protocol_version(),
+        "trace_protocol_version": trace_protocol_version(),
     }
 
 

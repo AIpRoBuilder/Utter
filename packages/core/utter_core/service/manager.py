@@ -6,6 +6,7 @@
 # Modified 2026-12-07: chain the readiness timeout to its underlying connection error.
 # Modified 2026-12-11: surface action submission rejections and bound actions from run_step.
 # Modified 2026-12-16: rebrand to Utter for the Utter distribution.
+# Modified 2026-12-17: expose per-run traces and trace references in evidence.
 """Run, drive and inspect the services Utter built."""
 
 from __future__ import annotations
@@ -311,29 +312,55 @@ class ServiceManager:
         runs.sort(key=lambda item: item.get("updated_at") or "", reverse=True)
         return runs[: max(1, int(limit))]
 
-    def get_run(self, workflow_id: str, run_id: str = "latest") -> dict[str, Any]:
-        """One run's journal: per-node status, cards and the question it waits on."""
+    def _resolve_run_id(self, workflow_id: str, run_id: str) -> str:
         runs_dir = self._runs_dir(workflow_id)
         if run_id == "latest":
             latest = runs_dir / "latest.json"
             if not latest.is_file():
                 raise FileNotFoundError(f"workflow {workflow_id} has no runs yet")
-            run_id = json.loads(latest.read_text(encoding="utf-8"))["run_id"]
+            run_id = str(json.loads(latest.read_text(encoding="utf-8")).get("run_id") or "")
         if not _SAFE_RUN_ID.match(run_id):
             raise ValueError("run_id must be a plain run identifier")
+        return run_id
+
+    def get_run(self, workflow_id: str, run_id: str = "latest") -> dict[str, Any]:
+        """One run's journal: per-node status, cards and the question it waits on."""
+        runs_dir = self._runs_dir(workflow_id)
+        run_id = self._resolve_run_id(workflow_id, run_id)
         path = runs_dir / run_id / "run.json"
         if not path.is_file():
             raise FileNotFoundError(f"workflow {workflow_id} has no run {run_id}")
         return json.loads(path.read_text(encoding="utf-8"))
 
+    def get_run_trace(self, workflow_id: str, run_id: str = "latest") -> dict[str, Any]:
+        """The structured per-step trace (inputs, dependencies, outputs, state access) of one run."""
+        from utter_core.observe.trace import RunTrace
+
+        record = self.builder.record(workflow_id)
+        resolved = self._resolve_run_id(workflow_id, run_id)
+        return RunTrace.load(record.storage_dir, resolved).to_dict()
+
     def evidence(self, workflow_id: str, run_id: str = "latest") -> dict[str, Any]:
-        """What to hand to ``begin_build(runtime_evidence=...)``: the run journal and the service log tail."""
+        """What to hand to ``begin_build(runtime_evidence=...)``: run journal, trace reference and log tail."""
+        from utter_core.observe.trace import RunTrace
+
         record = self.builder.record(workflow_id)
         try:
             run: Any = self.get_run(workflow_id, run_id)
         except FileNotFoundError:
             run = None
-        return {"run": run, "service_log_tail": _tail(self.log_path(record)), "errors": dict(record.errors)}
+        resolved = (
+            run_id
+            if run_id != "latest"
+            else str((run or {}).get("run_id") or "")
+        )
+        summary = RunTrace.summary(record.storage_dir, resolved) if resolved else None
+        return {
+            "run": run,
+            "trace": summary,
+            "service_log_tail": _tail(self.log_path(record)),
+            "errors": dict(record.errors),
+        }
 
     # -- build integration ------------------------------------------------------------------
     def smoke_test(self, record: WorkflowRecord, main_path: Path) -> tuple[bool, str]:

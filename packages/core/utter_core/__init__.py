@@ -19,6 +19,10 @@ __all__ = [
     "architect",
     "auditor",
     "builder",
+    "evaluate",
+    "improve",
+    "localize",
+    "observe",
     "service",
     "tools",
 ]

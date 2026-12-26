@@ -1,6 +1,7 @@
 <a name="readme-top"></a>
 <!-- Modified 2026-12-16: rebrand to Utter and center the README on "Utter it. It runs." -->
 <!-- Modified 2026-12-16: compress the README to essential introduction, structure, usage, and features. -->
+<!-- Modified 2026-12-19: document backward attribution contracts, execution instances and the 36-tool surface. -->
 
 <p align="center">
   <img src="assets/utter_log.png" alt="Utter logo" width="180" />
@@ -52,7 +53,8 @@ Utter it. It runs. Turn an intent into an editable, reusable, agent-callable wor
 - 🔒 **Versioned and integrity-checked:** immutable node versions and workflow snapshots under `<workspace>/workflows/<workflow_id>/`; `verify_workflow` checks SHA-256 digests and `run_service` re-renders the service deterministically.
 - 🔁 **Targeted evolution with reuse:** `begin_evolve` updates a single node (`scope="node"`, topology frozen) or the graph (`scope="graph"`, staged edits), reusing unchanged published nodes via `input_fingerprint`.
 - 🤝 **Interactive local runtime:** `describe_workflow` exposes step schemas and `input_mode`; `run_service` starts the generated FastAPI service; `run_step` surfaces `input_required` pauses and resumes on the same `session_id`; `reset_session` cancels.
-- 📊 **Observable builds and runs:** `get_build_state` / `get_build_events` track builds; `list_runs` / `get_run` / `get_evidence` expose run journals, media cards, and service log tails.
+- 📊 **Observable builds and runs:** `get_build_state` / `get_build_events` track builds; `list_runs` / `get_run` / `get_evidence` expose run journals, media cards, and service log tails; `get_run_trace` adds the real per-step trace (inputs, dependency outputs, outputs, state access, timing).
+- 🩺 **Backward attribution, evaluation and gate:** `record_feedback` + `begin_attribution` / `submit_attribution` run agent-assisted backward attribution (feedback targets → global localization → node/subgraph attribution → expected input inference → upstream mapping), returning a read-only `Diagnosis` with findings, unresolved requirements, attribution depth and budget use; `begin_improvement` consumes that diagnosis and isolates candidates in `candidates/<id>/`; only the VersionGate promotes a hard-valid, non-regressing, strictly better candidate into active versions.
 - 🖼️ **Media workflow toolkit:** `utter_core.service.media` (provider image/video helpers, Pillow, FFmpeg, optional headless Blender via `UTTER_ENABLE_BLENDER=1`) with zero-cost `UTTER_MEDIA_DRY_RUN=1` node testing.
 - 🔌 **Multiple agent interfaces:** local stdio MCP (`utter-mcp`), Python SDK (`utter_sdk.UtterClient`), JSON-lines CLI scripts, and non-streaming A2A (`utter-a2a`).
 - 🎛️ **Optional read-only host viewers:** [DeepSeek Harness](plugins/deepseek-harness-utter/README.md) and [Hermes Agent](plugins/hermes-utter/README.md) plugins.
@@ -154,13 +156,14 @@ Keep the `UtterClient` context open while using a running service. Other interfa
 <a name="tool-surface"></a>
 ## 🧰 MCP Tool Surface
 
-`utter-mcp` exposes 23 tools across three layers (builder protocol details: [docs/DYNAMIC_WORKFLOW.md](docs/DYNAMIC_WORKFLOW.md)):
+`utter-mcp` exposes 36 tools across four layers (builder protocol details: [docs/DYNAMIC_WORKFLOW.md](docs/DYNAMIC_WORKFLOW.md)):
 
 | Group | Tools |
 | --- | --- |
 | **Builder** | `create_workflow` · `begin_build` · `begin_evolve` · `get_tasks` · `submit_task` · `get_build_state` · `get_build_events` · `reopen_stage` · `abort_build` |
-| **Service** | `run_service` · `stop_service` · `service_status` · `run_step` · `reset_session` · `list_runs` · `get_run` · `get_evidence` |
+| **Service** | `run_service` · `stop_service` · `service_status` · `run_step` · `reset_session` · `list_runs` · `get_run` · `get_evidence` · `get_run_trace` |
 | **Inspection** | `list_workflows` · `list_nodes` · `get_workflow` · `describe_workflow` · `read_workflow_artifact` · `verify_workflow` |
+| **Backward Attribution, Evaluation & Improvement** | `record_feedback` · `begin_attribution` · `submit_attribution` · `get_attribution_state` · `stop_attribution` · `create_eval_suite` · `begin_evaluation` · `submit_evaluation` · `begin_improvement` · `get_improvement_state` · `submit_candidate` · `stop_improvement` |
 
 Over MCP, `submit_task` accepts inline text (or a JSON object for `graph`) and rejects file-path wrappers.
 
@@ -192,7 +195,7 @@ flowchart TB
 | Path | Import | Responsibility |
 | --- | --- | --- |
 | `packages/core` | `utter_core` | Builder (contracts, gates, SHA-256 verification, versions, entrypoint rendering), `ServiceManager`, media toolkit, auditors. |
-| `packages/mcp` | `utter_mcp` | Local stdio MCP server (23 tools). |
+| `packages/mcp` | `utter_mcp` | Local stdio MCP server (36 tools). |
 | `packages/sdk` | `utter_sdk` | Python client (`UtterClient`). |
 | `packages/a2a` | `utter_a2a` | Non-streaming A2A JSON-RPC adapter. |
 | `skills/utter-workflows` | — | Optional helper Skill and JSON-lines CLI scripts. |

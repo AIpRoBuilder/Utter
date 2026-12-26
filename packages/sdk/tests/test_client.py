@@ -194,3 +194,93 @@ def test_evolve_verify_and_read_artifact(client):
     assert done["accepted"] is True and done["state"]["status"] == "completed"
     assert client.list_nodes(workflow_id)[0]["version"] == 2
     assert client.verify_workflow(workflow_id)["ok"] is True
+
+
+def test_attribution_eval_suite_and_evaluation_round_trip(client):
+    workflow_id = client.create_workflow()
+    assert client.build(workflow_id, "Echo text", solve)["status"] == "completed"
+
+    feedback = client.record_feedback(workflow_id, "The output should be uppercase ECHO.")
+    assert feedback["feedback_id"] and feedback["target_set"] is None
+
+    trace = {
+        "run_id": "run-1",
+        "trace_id": "run-1",
+        "workflow_id": workflow_id,
+        "workflow_version": 1,
+        "nodes": [{
+            "step_id": "Echo",
+            "status": "completed",
+            "run_id": "run-1",
+            "attempt": 1,
+            "loop_iteration": 1,
+            "input": "",
+            "dependencies": {},
+            "output": {"card": {}, "derived": {"value": "echo"}, "digest": "d"},
+            "state": {},
+        }],
+        "edges": [],
+    }
+    started = client.begin_attribution(workflow_id, feedback["feedback_id"], trace=trace)
+    assert started["status"] == "awaiting_agent" and started["stage"] == "feedback_targets"
+    assert started["contract"]["context"]["workflow"]["nodes"][0]["step_id"] == "Echo"
+
+    after_targets = client.submit_attribution(workflow_id, started["session_id"], {
+        "global_constraints": [{
+            "requirement_id": "R1", "description": "Output must be uppercase ECHO.",
+            "severity": "high", "confidence": 0.9,
+        }],
+        "localizable_requirements": [{
+            "target_id": "T1", "requirement_ids": ["R1"], "description": "Echo output",
+            "required_capabilities": ["echo"],
+        }],
+    })
+    assert after_targets["status"] == "awaiting_agent" and after_targets["stage"] == "node_attribution"
+    assert after_targets["contract"]["context"]["node"]["step_id"] == "Echo"
+    state = client.get_attribution_state(workflow_id, started["session_id"])
+    assert state["next_action"]["kind"] == "submit_attribution"
+
+    finished = client.submit_attribution(workflow_id, started["session_id"], {
+        "status": "NODE_FAULT", "fault_type": "WRONG_CASE", "reason": "lowercase output",
+        "confidence": 0.9, "evidence": ["trace:Echo"],
+    })
+    assert finished["status"] == "completed"
+    assert finished["diagnosis"]["status"] == "ATTRIBUTED"
+    assert finished["diagnosis"]["findings"][0]["target_node"] == "Echo"
+
+    stopped = client.begin_attribution(workflow_id, target="Echo", trace=trace)
+    assert stopped["stage"] == "node_attribution"
+    assert client.stop_attribution(workflow_id, stopped["session_id"], "done")["diagnosis"]["stop_reason"] == "done"
+
+    criteria = [{
+        "id": "exact",
+        "statement": "Final output must be uppercase ECHO.",
+        "blocking": True,
+    }]
+    suite = client.create_eval_suite(
+        workflow_id,
+        "echo-suite",
+        criteria=criteria,
+        cases=[{"case_id": "case1", "source_run_id": "run-1"}],
+    )
+    assert suite["suite"]["suite_id"] == "echo-suite"
+    assert suite["epoch"]["suite_version"] == 1
+    assert suite["path"].startswith("evals/suites/echo-suite/")
+
+    pending = client.begin_evaluation(
+        workflow_id,
+        feedback_id=feedback["feedback_id"],
+        suite_id="echo-suite",
+        trace=trace,
+        expected="ECHO",
+    )
+    assert pending["status"] == "awaiting_evaluation"
+    assert pending["contract"]["context"]["current_result"]["Echo"]["derived"]["value"] == "echo"
+    assert pending["contract"]["context"]["true_result"] == "ECHO"
+    report = client.submit_evaluation(
+        workflow_id,
+        pending["evaluation_id"],
+        {"results": [{"criterion_id": "exact", "score": 0.0, "pass": False, "evidence": "echo"}]},
+    )
+    assert report["overall_score"] == 0.0 and report["blocking_passed"] is False
+    assert report["eval_id"] == pending["evaluation_id"]

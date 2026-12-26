@@ -17,6 +17,7 @@
 # Modified 2026-11-26: expose describe_workflow for step descriptions and input formats.
 # Modified 2026-12-07: normalize collection type imports for Ruff.
 # Modified 2026-12-16: rebrand to Utter for the Utter distribution.
+# Modified 2026-12-18: expose feedback-diagnosis and evaluation contract methods.
 """Python SDK: drive the Utter workflow builder as a coding agent, and run what it builds."""
 
 from __future__ import annotations
@@ -209,6 +210,146 @@ class UtterClient:
     def evidence(self, workflow_id: str, run_id: str = "latest") -> dict[str, Any]:
         """Run journal and service log tail to pass as ``runtime_evidence`` to :meth:`begin_build`."""
         return self.services.evidence(workflow_id, run_id)
+
+    def get_run_trace(self, workflow_id: str, run_id: str = "latest") -> dict[str, Any]:
+        """Structured per-step trace of one run (inputs, dependencies, outputs, state access)."""
+        return self.builder.get_run_trace(workflow_id, run_id)
+
+    # -- feedback, backward attribution, evaluation and improvement ----------------------------
+    def record_feedback(
+        self, workflow_id: str, text: str, *, source: str = "user_feedback", feedback_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Store a free-text feedback record."""
+        return self.builder.record_feedback(workflow_id, text, source=source, feedback_id=feedback_id)
+
+    def begin_attribution(
+        self,
+        workflow_id: str,
+        feedback_id: str | None = None,
+        *,
+        run_id: str = "latest",
+        target: Any = None,
+        targets: Any = None,
+        requirements: Any = None,
+        expected: Any = None,
+        budget: Mapping[str, Any] | None = None,
+        trace: Mapping[str, Any] | None = None,
+        strategies: Any = None,
+    ) -> dict[str, Any]:
+        """Start backward attribution; returns the next agent contract or the final Diagnosis."""
+        return self.builder.begin_attribution(
+            workflow_id, feedback_id, run_id=run_id, target=target, targets=targets,
+            requirements=requirements, expected=expected, budget=budget, trace=trace, strategies=strategies,
+        )
+
+    def submit_attribution(
+        self,
+        workflow_id: str,
+        session_id: str,
+        submission: Mapping[str, Any],
+        *,
+        strategies: Any = None,
+    ) -> dict[str, Any]:
+        """Submit an agent answer for the current attribution contract and continue the search."""
+        return self.builder.submit_attribution(workflow_id, session_id, submission, strategies=strategies)
+
+    def get_attribution_state(self, workflow_id: str, session_id: str) -> dict[str, Any]:
+        """Reduced attribution-session state, pending contract or Diagnosis."""
+        return self.builder.get_attribution_state(workflow_id, session_id)
+
+    def stop_attribution(self, workflow_id: str, session_id: str, reason: str = "") -> dict[str, Any]:
+        """Stop an attribution session and record a partial Diagnosis."""
+        return self.builder.stop_attribution(workflow_id, session_id, reason)
+
+    def create_eval_suite(
+        self,
+        workflow_id: str,
+        suite_id: str | None = None,
+        *,
+        version: int = 1,
+        criteria: Any = (),
+        cases: Any = (),
+        description: str = "",
+        aggregation_policy: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Create an immutable versioned eval suite under ``evals/suites/``."""
+        return self.builder.create_eval_suite(
+            workflow_id, suite_id, version=version, criteria=criteria, cases=cases,
+            description=description, aggregation_policy=aggregation_policy,
+        )
+
+    def begin_evaluation(
+        self,
+        workflow_id: str,
+        *,
+        feedback_id: str | None = None,
+        suite_id: str | None = None,
+        suite_version: int | None = None,
+        run_id: str = "latest",
+        expected: Any = None,
+        trace: Mapping[str, Any] | None = None,
+        evaluator: Any = None,
+    ) -> dict[str, Any]:
+        """Ask an evaluator to score a run; returns its contract or its report."""
+        return self.builder.begin_evaluation(
+            workflow_id, feedback_id=feedback_id, suite_id=suite_id, suite_version=suite_version,
+            run_id=run_id, expected=expected, trace=trace, evaluator=evaluator,
+        )
+
+    def submit_evaluation(
+        self, workflow_id: str, evaluation_id: str, submission: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Submit agent evaluation results for a pending evaluation."""
+        return self.builder.submit_evaluation(workflow_id, evaluation_id, submission)
+
+    def begin_improvement(
+        self,
+        workflow_id: str,
+        intent: str = "",
+        *,
+        suite_id: str,
+        suite_version: int | None = None,
+        run_id: str = "latest",
+        feedback_id: str = "",
+        diagnosis_id: str = "",
+        diagnosis: Mapping[str, Any] | None = None,
+        target: str | None = None,
+        budget: Mapping[str, Any] | None = None,
+        min_gain: float | None = None,
+        trace: Mapping[str, Any] | None = None,
+        expected: Any = None,
+    ) -> dict[str, Any]:
+        """Start an improvement session from a Diagnosis and return its first candidate task."""
+        return self.builder.begin_improvement(
+            workflow_id, intent, suite_id=suite_id, suite_version=suite_version, run_id=run_id,
+            feedback_id=feedback_id, diagnosis_id=diagnosis_id, diagnosis=diagnosis, target=target,
+            budget=budget, min_gain=min_gain, trace=trace, expected=expected,
+        )
+
+    def get_improvement_state(self, workflow_id: str, session_id: str) -> dict[str, Any]:
+        return self.builder.get_improvement_state(workflow_id, session_id)
+
+    def submit_candidate(
+        self,
+        workflow_id: str,
+        session_id: str,
+        *,
+        artifacts: Mapping[str, Any] | None = None,
+        node_artifacts: Mapping[str, Mapping[str, Any]] | None = None,
+        graph: Any = None,
+        kind: str | None = None,
+        target: str | None = None,
+        task_id: str | None = None,
+        evaluator: Any = None,
+    ) -> dict[str, Any]:
+        """Validate/evaluate a candidate overlay and promote it only when the gate passes."""
+        return self.builder.submit_candidate(
+            workflow_id, session_id, artifacts=artifacts, node_artifacts=node_artifacts,
+            graph=graph, kind=kind, target=target, task_id=task_id, evaluator=evaluator,
+        )
+
+    def stop_improvement(self, workflow_id: str, session_id: str, reason: str = "") -> dict[str, Any]:
+        return self.builder.stop_improvement(workflow_id, session_id, reason)
 
     def close(self) -> None:
         """Stop the services started here and abort open builds; safe to call repeatedly."""

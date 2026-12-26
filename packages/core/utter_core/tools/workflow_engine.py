@@ -31,6 +31,8 @@ from ag_ui_workflow import (
 )
 from pydaograph import GElement, GPipeline
 
+from utter_core.engine_support import trace_protocol_version
+
 _RUN_REQUEST: ContextVar[tuple[Mapping[str, Any], frozenset[str]] | None] = ContextVar(
     "utter_workflow_request", default=None,
 )
@@ -128,12 +130,14 @@ def init_workflow_engine(
     workflow_config: Mapping[str, Any],
     *,
     graph_config_id: str = "utter",
+    trace_sink: Any = None,
 ) -> UtterWorkflowEngine:
     """Build the reusable pipeline pool and its Utter engine in one step."""
     return UtterWorkflowEngine(
         node_classes,
         workflow_config,
         graph_config_id=graph_config_id,
+        trace_sink=trace_sink,
     )
 
 
@@ -156,15 +160,19 @@ class UtterWorkflowEngine(WorkflowEngine):
         workflow_config: Mapping[str, Any],
         *,
         graph_config_id: str = "utter",
+        trace_sink: Any = None,
     ) -> None:
         pool, steps_meta = build_workflow_pool(node_classes, workflow_config)
+        engine_kwargs: dict[str, Any] = {
+            "graph_config_id": graph_config_id,
+            "steps_meta": steps_meta,
+            "pool": pool,
+            "graph": _graph_spec(node_classes, workflow_config),
+        }
+        if trace_sink is not None and trace_protocol_version() >= 1:
+            engine_kwargs["trace_sink"] = trace_sink
         try:
-            super().__init__(
-                graph_config_id=graph_config_id,
-                steps_meta=steps_meta,
-                pool=pool,
-                graph=_graph_spec(node_classes, workflow_config),
-            )
+            super().__init__(**engine_kwargs)
         except BaseException:
             pool.close()
             raise
@@ -273,13 +281,15 @@ class UtterWorkflowEngine(WorkflowEngine):
         state: Mapping[str, Any] | None = None,
         inputs: Mapping[str, StepRunInput] | None = None,
         skipped_steps: Iterable[str] = (),
+        seeded_outputs: Mapping[str, Any] | None = None,
     ) -> RunResult:
         """Seed native WorkflowParam.state and run the whole graph once.
 
         ``state`` is only a seed mapping, not a second session object. The native
         pool owns the attached dictionary passed by identity to every step and
         clears it when the lease ends. Nested request values retain their identity.
-        The run must complete and produce every step's output.
+        ``seeded_outputs`` marks recorded steps complete so only their downstream
+        subgraph executes. The run must complete and produce every step's output.
         """
 
         step_ids = [step["id"] for step in self.steps_meta]
@@ -287,12 +297,21 @@ class UtterWorkflowEngine(WorkflowEngine):
         unknown = (set(inputs or {}) | skipped).difference(step_ids)
         if unknown:
             raise ValueError(f"unknown workflow step(s): {sorted(unknown)}")
+        if seeded_outputs is not None:
+            unknown_seeded = set(seeded_outputs).difference(step_ids)
+            if unknown_seeded:
+                raise ValueError(f"unknown seeded step(s): {sorted(unknown_seeded)}")
+            if trace_protocol_version() < 1:
+                raise RuntimeError("seeded_outputs requires ag_ui_workflow TRACE_PROTOCOL_VERSION >= 1")
         token = _RUN_REQUEST.set((state if state is not None else {}, skipped))
         try:
             # Bypass this class's request-model dispatch: a native run starts
             # from a request id and must not be re-dispatched as a request.
+            call_kwargs: dict[str, Any] = {}
+            if seeded_outputs is not None:
+                call_kwargs["seeded_outputs"] = seeded_outputs
             result = super().run(
-                request_id or f"utter-request-{uuid.uuid4().hex}", dict(inputs or {}),
+                request_id or f"utter-request-{uuid.uuid4().hex}", dict(inputs or {}), **call_kwargs,
             )
         finally:
             _RUN_REQUEST.reset(token)

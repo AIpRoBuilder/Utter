@@ -6,10 +6,16 @@ Modified 2026-11-25: update WorkflowFileNode contract to files: dict[str, bytes]
 Modified 2026-11-26: document inputs_format semantics and GET /api/steps.
 Modified 2026-12-11: pin engine v0.2.0 and document ACTION submissions and dispositions.
 Modified 2026-12-16: rebrand to Utter for the Utter distribution.
+Modified 2026-12-17: pin engine v0.3.0 and document the optional trace protocol and seeded replay.
+Modified 2026-12-19: document backward attribution execution instances and attribution sessions.
 
 Utter targets the request-scoped `ag_ui_workflow` API, verified against tag
-`v0.2.0` (which exports `ACTION_PROTOCOL_VERSION`). Older revisions still report
-package version `0.1.0`; the version string alone does not distinguish them.
+`v0.3.0` (which exports `ACTION_PROTOCOL_VERSION` and `TRACE_PROTOCOL_VERSION`).
+Older revisions still report package version `0.1.0`; the version string alone
+does not distinguish them. `engine_support.action_protocol_version()` and
+`engine_support.trace_protocol_version()` return `0` when the installed engine
+predates the capability; `describe_workflow` and `verify_workflow` report both
+values.
 
 - Engine step metadata follows upstream `ag_ui_workflow.StepMeta`: `id` and
   `dependencies` are required, while `title`, `prompt`, `inputRequired`,
@@ -90,6 +96,37 @@ Terminal statuses are exactly `{completed, failed, cancelled}`. `unknown` is
 non-terminal and returns `resolution_required: true`; automatic retry is
 forbidden. `policy.redact` argument values are replaced by their SHA-256 in
 `run.json`.
+
+## Run traces and seeded replay
+
+- When the installed engine exports `TRACE_PROTOCOL_VERSION >= 1`, the generated
+  service attaches `RUN_JOURNAL.trace_sink` (an `utter_core.observe.trace.TraceRecorder`)
+  to `WorkflowEngine.trace_sink` after construction. Older engines ignore the
+  capability probe and run without tracing. AG-UI SSE events are unchanged.
+- Each `StepTraceEvent` is enriched with the workflow version, plan digest and exact
+  node version/source digest, then appended to `runs/<run_id>/trace.jsonl`. Binary
+  values and long text are externalized to `runs/<run_id>/blobs/<sha256>` and
+  referenced from the JSONL payload. `run.json` carries a `trace` reference;
+  `ServiceManager.get_run_trace` / `WorkflowBuilder.get_run_trace` return normalized
+  nodes, dependency edges and state access records. `get_evidence` includes a trace
+  summary alongside the run journal and log tail.
+- Candidate evaluation and counterfactual replay use the engine's `seeded_outputs`
+  hook: recorded upstream outputs are marked complete, so only the candidate node and
+  its downstream subgraph execute. Seeded steps emit `seeded` trace events and never
+  re-run side-effecting ancestors. When a suite case's recorded trace is from another
+  workflow version, the active baseline graph is replayed separately so the evaluator
+  and VersionGate compare against the real active baseline.
+- Evaluation is abstract: `begin_evaluation` / candidate submission build an
+  `EvaluationRequest` (feedback, criteria, current result, true result, baseline) and
+  either run an injected `Evaluator` or return an `evaluation` contract for the host
+  agent to score via `submit_evaluation`.
+- Backward attribution reuses the same trace: execution instances are keyed by
+  `run_id:step_id:loop_iteration:attempt`; `begin_attribution` / `submit_attribution`
+  suspend on agent contracts (`feedback_targets`, `node_attribution`, ...) while
+  deterministic strategies localize output executions, infer expected input, map it
+  to producer executions via `DataLineage`, enforce attribution budgets and merge
+  shared upstream tasks. The session state lives in `attributions/<session_id>.json`
+  and the read-only result in `diagnostics/<diagnosis_id>.json`.
 
 ## Workflow file ownership, integrity, and evolve modes
 

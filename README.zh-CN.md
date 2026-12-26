@@ -1,6 +1,7 @@
 <a name="readme-top"></a>
 <!-- Modified 2026-12-16: rebrand to Utter and center the README on "Utter it. It runs." -->
 <!-- Modified 2026-12-16: compress the README to essential introduction, structure, usage, and features. -->
+<!-- Modified 2026-12-19: document backward attribution contracts, execution instances and the 36-tool surface. -->
 
 <p align="center">
   <img src="assets/utter_log.png" alt="Utter logo" width="180" />
@@ -52,7 +53,8 @@ Utter it. It runs. 把意图转化为可编辑、可复用、可供 Agent 直接
 - 🔒 **版本化与完整性校验：** 节点版本与工作流快照均为不可变产物，保存在 `<workspace>/workflows/<workflow_id>/` 下；`verify_workflow` 校验 SHA-256 摘要，`run_service` 基于已校验快照确定性重渲染服务。
 - 🔁 **定向演进与节点复用：** `begin_evolve` 支持单节点演进（`scope="node"`，冻结拓扑）或图结构演进（`scope="graph"`，暂存计划编辑），并基于 `input_fingerprint` 复用未受影响的已发布节点。
 - 🤝 **交互式本地运行时：** `describe_workflow` 暴露步骤 schema 与 `input_mode`；`run_service` 启动生成的 FastAPI 服务；`run_step` 返回 `input_required` 暂停并在同一 `session_id` 上恢复；`reset_session` 取消暂停。
-- 📊 **构建与运行全过程可观测：** `get_build_state` / `get_build_events` 追踪构建进度；`list_runs` / `get_run` / `get_evidence` 提供运行日志、媒体卡片与服务日志尾部。
+- 📊 **构建与运行全过程可观测：** `get_build_state` / `get_build_events` 追踪构建进度；`list_runs` / `get_run` / `get_evidence` 提供运行日志、媒体卡片与服务日志尾部；`get_run_trace` 提供真实逐步 trace（输入、依赖输出、输出、状态访问与耗时）。
+- 🩺 **反向归因、评价与门控：** `record_feedback` + `begin_attribution` / `submit_attribution` 通过 agent 交互完成反向归因（反馈目标化 → 全局定位 → 节点/子图归因 → 期望输入反推 → 上游映射），输出只读 `Diagnosis`（findings、未解决要求、归因深度与预算消耗）；`begin_improvement` 消费该诊断，将候选隔离在 `candidates/<id>/`，只有 VersionGate 能在硬门控通过且同一 epoch 内评分不降并严格更优时激活候选版本。
 - 🖼️ **媒体工作流工具集：** `utter_core.service.media`（服务商图像/视频封装、Pillow、FFmpeg、可选无界面 Blender `UTTER_ENABLE_BLENDER=1`）及零成本节点测试 `UTTER_MEDIA_DRY_RUN=1`。
 - 🔌 **多宿主接口：** 本地 stdio MCP（`utter-mcp`）、Python SDK（`utter_sdk.UtterClient`）、JSON-lines CLI 脚本以及非流式 A2A（`utter-a2a`）。
 - 🎛️ **可选只读宿主查看器：** [DeepSeek Harness](plugins/deepseek-harness-utter/README.md) 与 [Hermes Agent](plugins/hermes-utter/README.md) 插件。
@@ -154,13 +156,14 @@ with UtterClient(workspace="./workflows") as utter:
 <a name="tool-surface"></a>
 ## 🧰 MCP 工具列表
 
-`utter-mcp` 提供 23 个工具，分为三层（构建器协议详见 [docs/DYNAMIC_WORKFLOW.md](docs/DYNAMIC_WORKFLOW.md)）：
+`utter-mcp` 提供 36 个工具，分为四层（构建器协议详见 [docs/DYNAMIC_WORKFLOW.md](docs/DYNAMIC_WORKFLOW.md)）：
 
 | 分组 | 工具 |
 | --- | --- |
 | **构建器** | `create_workflow` · `begin_build` · `begin_evolve` · `get_tasks` · `submit_task` · `get_build_state` · `get_build_events` · `reopen_stage` · `abort_build` |
-| **服务** | `run_service` · `stop_service` · `service_status` · `run_step` · `reset_session` · `list_runs` · `get_run` · `get_evidence` |
+| **服务** | `run_service` · `stop_service` · `service_status` · `run_step` · `reset_session` · `list_runs` · `get_run` · `get_evidence` · `get_run_trace` |
 | **检查与完整性** | `list_workflows` · `list_nodes` · `get_workflow` · `describe_workflow` · `read_workflow_artifact` · `verify_workflow` |
+| **反向归因、评价与改进** | `record_feedback` · `begin_attribution` · `submit_attribution` · `get_attribution_state` · `stop_attribution` · `create_eval_suite` · `begin_evaluation` · `submit_evaluation` · `begin_improvement` · `get_improvement_state` · `submit_candidate` · `stop_improvement` |
 
 通过 MCP 调用 `submit_task` 时仅接受内联文本（`graph` 也可为 JSON 对象），拒绝文件路径包装格式。
 
@@ -192,7 +195,7 @@ flowchart TB
 | 路径 | 导入名 | 职责 |
 | --- | --- | --- |
 | `packages/core` | `utter_core` | 构建器（契约、Gate、SHA-256 校验、版本与入口渲染）、`ServiceManager`、媒体工具集、审计器。 |
-| `packages/mcp` | `utter_mcp` | 本地 stdio MCP 服务器（23 个工具）。 |
+| `packages/mcp` | `utter_mcp` | 本地 stdio MCP 服务器（36 个工具）。 |
 | `packages/sdk` | `utter_sdk` | Python 客户端（`UtterClient`）。 |
 | `packages/a2a` | `utter_a2a` | 非流式 A2A JSON-RPC 适配器。 |
 | `skills/utter-workflows` | — | 可选辅助 Skill 与 JSON-lines CLI 脚本。 |

@@ -11,6 +11,8 @@ Modified 2026-11-02: correct the audit guard behavior and default repair retry c
 Modified 2026-11-22: replace the orchestrator documentation. Utter no longer calls an LLM: a host coding agent writes
 the artifacts, and the workflow builder is a deterministic pipeline of contracts, audits, tests and versions.
 Modified 2026-12-16: rebrand to Utter for the Utter distribution.
+Modified 2026-12-17: document run traces, evaluation suites, reverse diagnosis and gated candidate promotion.
+Modified 2026-12-19: document backward attribution, target sets, execution instances and attribution sessions.
 
 Utter manages two things.
 
@@ -118,8 +120,77 @@ only for what is missing. Build state is in memory; a restarted process reports 
   service/service_<main_id>/        importable package with main.py, workflow.json and the node modules
   logs/                             service.log, main_run.log
   build/                            events.jsonl and per-revision staging (removed after a completed build)
-  runs/                             run journal written by the generated service
+  runs/<run_id>/
+    run.json                        journal written by the generated service
+    trace.jsonl                     real per-step trace (input, dependencies, output, error, state access, timing)
+    blobs/<sha256>                  content-addressed binary/large payloads referenced by the trace
+  evals/suites/<suite_id>/<version>.json   immutable versioned EvalSuite (criteria + cases, search/gate split)
+  evals/feedback/<feedback_id>.json        raw feedback plus optional TargetSet (requirements + local targets)
+  evals/requests/<evaluation_id>.json      pending agent evaluation request (feedback, criteria, current/expected)
+  evals/reports/<eval_id>.json             evaluator report (epoch, per-criterion scores, blocking_passed)
+  attributions/<session_id>.json           backward attribution session state (tasks, contract, findings, budget)
+  diagnostics/<diagnosis_id>.json          read-only Diagnosis (findings, unresolved requirements, depth, budget)
+  candidates/<candidate_id>/
+    candidate.json                  candidate metadata (kind, target, baseline_version, hard checks)
+    files/<node>/                   candidate node code/test/markdown in the isolated overlay
+    workflow.json                   candidate graph when kind is interface or structure
+    evaluation.json                 isolated replay evaluation report
+    gate.json                       VersionGate decision and comparison
+  improvements/<session_id>.jsonl   append-only improvement-session event log
+  promotions/<candidate_id>.json    promotion audit record
 ```
+
+Evaluation, diagnosis and improvement assets are tracked in `agent.json` `asset_digests` and checked by
+`verify_workflow` alongside plan, node, snapshot and service digests.
+
+## Trace, backward attribution, evaluation and gated improvement
+
+- **Trace and execution instances**: the generated service attaches `RunJournal.trace_sink` (a `TraceRecorder`) to
+  the engine when `ag_ui_workflow` exports `TRACE_PROTOCOL_VERSION >= 1`. Each `StepTraceEvent` (with
+  `attempt`/`loop_iteration`) is enriched with the exact workflow/node versions and appended to
+  `runs/<run_id>/trace.jsonl`; long text/binary values live in `runs/<run_id>/blobs/<sha256>`. `RunTrace` indexes
+  execution instances (`run_id:step_id:loop_iteration:attempt`) alongside the latest node view, so loops and retries
+  stay distinguishable (`executions_of`, `execution_node`, `execution_id_for`, `step_id_of`). AG-UI SSE events are
+  unchanged.
+- **Feedback-to-target**: `record_feedback` stores free text under `evals/feedback/`. `begin_attribution` returns a
+  `feedback_targets` contract when the feedback has no `TargetSet` yet: the agent converts feedback plus workflow
+  metadata, final output and trace into `global_constraints` (`TargetRequirement`), `output_contract`,
+  `localizable_requirements` (`LocalTarget`) and `uncertainties`. `submit_attribution` stores the returned
+  `TargetSet` on the feedback record for reuse.
+- **Contracts and data lineage**: `observe/` builds `NodeContract` (dependencies, inputs/output schema, derived/card
+  keys, state reads/writes, dependency reads, source path), `EdgeContract` (required/provided/missing derived keys)
+  and `GraphStructureContract` (roots, leaves, state edge violations, unused outputs). `DataLineage` maps field
+  keys to the node executions that produce them, using static contracts and the recorded trace.
+- **Backward attribution orchestrator**: `localize.AttributionOrchestrator` implements the recursive loop
+  `subgraph → output execution(s) → node attribution → expected input → upstream mapping → upstream subgraph` with
+  pluggable `AttributionStrategies`: `FeedbackToTarget`, `GlobalLocalization`, `NodeAttribution`,
+  `BackwardInference`, `SubgraphSearch`, `UpstreamMapping`. Each strategy returns a result or `None` to suspend on a
+  contract; `submit_attribution` resumes the same session (`attributions/<session_id>.json`). Deterministic defaults
+  handle metadata/lineage localization, node failure/precondition checks, expected-input hints derived from the
+  finding, multi-output decomposition and schema/lineage upstream mapping; ambiguous node responsibility is handed
+  to the agent with a `node_attribution` contract (`NODE_FAULT`, `UPSTREAM_FAULT`, `INTERFACE_FAULT`, `SATISFIED`,
+  `UNCERTAIN`).
+- **Diagnosis result**: `Diagnosis` (read-only, saved under `diagnostics/`) carries `findings` (`scope`,
+  `target_node`, `execution_node_id`, `fault_type`, `reason`, `confidence`, `evidence`, `expected_output`,
+  `alternative_hypotheses`, `requirement_ids`), `unresolved_requirements`, `search_budget_used`,
+  `attribution_depth`, `stop_reason`, `strategies` and `trace_ref`. The orchestrator enforces
+  `max_depth`/`max_search_tasks`/`max_llm_calls`/`max_wall_time`/`min_confidence`/`max_revisits`, merges shared
+  upstream `(execution_node_id, requirement_id)` tasks, and marks `TARGET_CONFLICT` instead of averaging conflicting
+  targets. `get_attribution_state` exposes state and `next_action`; `stop_attribution` records a partial diagnosis.
+- **Eval suites and evaluation contract**: `create_eval_suite` writes an immutable versioned suite under
+  `evals/suites/`. `begin_evaluation` builds an `EvaluationRequest` from feedback, criteria, the current result,
+  an optional true result (`expected`) and an optional baseline; an `Evaluator` may return
+  `{results, baseline_results}` or `None` to hand an `evaluation` contract to the host agent, and
+  `submit_evaluation` collects per-criterion scores with `epoch`, `overall_score` and `blocking_passed`.
+- **Improvement session and VersionGate**: `begin_improvement` accepts a `diagnosis_id` (or `diagnosis`/`target`)
+  and issues a `candidate` `ContractPacket`. `submit_candidate` writes candidate files into
+  `candidates/<candidate_id>/`, validates them with `stage_node`/`check_node`/`GraphAuditor`, and replays only the
+  changed downstream subgraph with `ag_ui_workflow` `seeded_outputs` (replaying the active baseline when the suite
+  case trace is from another workflow version). Only a hard-valid candidate that does not fail or regress a
+  blocking criterion and is strictly better in the same frozen epoch is promoted atomically by
+  `WorkflowStore.promote_candidate`; rejected candidates keep their gate reason. `get_improvement_state` reduces
+  `improvements/<session_id>.jsonl` to status, open task, pending evaluation and `next_action`;
+  `stop_improvement` records a terminal stop.
 
 ## Service manager
 

@@ -72,6 +72,28 @@ def test_service_runs_steps_and_journals_results(stack) -> None:
         services.run_step(workflow_id, "Greeter", "")
 
 
+def test_run_trace_captures_inputs_dependencies_outputs_and_state(stack) -> None:
+    builder, services = stack
+    workflow_id = build(builder)
+    services.run_service(workflow_id)
+    services.run_step(workflow_id, "Greeter", "")
+    final = services.run_step(workflow_id, "Shouter", "")
+    assert final["status"] == "completed"
+
+    trace = builder.get_run_trace(workflow_id, final["run_id"])
+    nodes = {node["step_id"]: node for node in trace["nodes"]}
+    assert nodes["Greeter"]["output"]["derived"] == {"value": "hello"}
+    assert nodes["Shouter"]["dependencies"]["Greeter"]["derived"] == {"value": "hello"}
+    assert "Greeter" in nodes["Greeter"]["state"]["writes"]
+    assert "Shouter" in nodes["Shouter"]["state"]["writes"]
+    assert nodes["Shouter"]["node"]["version"] == 1
+
+    evidence = services.evidence(workflow_id, final["run_id"])
+    assert evidence["trace"]["available"] is True
+    assert evidence["trace"]["event_count"] >= 2
+    assert services.get_run_trace(workflow_id, final["run_id"])["nodes"]
+
+
 def test_http_rejection_preserves_structured_findings(monkeypatch: pytest.MonkeyPatch) -> None:
     def reject(request, timeout):
         raise urllib.error.HTTPError(

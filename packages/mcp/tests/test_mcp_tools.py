@@ -47,6 +47,10 @@ EXPECTED_TOOLS = {
     "get_build_events", "reopen_stage", "abort_build", "list_workflows", "list_nodes", "get_workflow",
     "describe_workflow", "read_workflow_artifact", "verify_workflow", "run_service", "stop_service",
     "service_status", "run_step", "reset_session", "list_runs", "get_run", "get_evidence",
+    "get_run_trace", "record_feedback", "begin_attribution", "submit_attribution",
+    "get_attribution_state", "stop_attribution", "create_eval_suite", "begin_evaluation",
+    "submit_evaluation", "begin_improvement", "get_improvement_state", "submit_candidate",
+    "stop_improvement",
 }
 
 
@@ -349,3 +353,59 @@ def test_mcp_run_step_forwards_event_trimming_options(mcp, monkeypatch):
         ("demo", "Video", {"action_id": "act_1", "status": "running"}),
         {"session_id": "", "file_path": None, "timeout": 1200.0, "include_events": False, "event_limit": 2},
     )]
+
+
+def test_mcp_exposes_trace_feedback_evaluation_and_improvement_tools(mcp, monkeypatch):
+    calls: list[tuple[str, tuple, dict]] = []
+
+    class StubClient:
+        def __getattr__(self, name):
+            def method(*args, **kwargs):
+                calls.append((name, args, kwargs))
+                return {"method": name}
+            return method
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(server_module, "_client", StubClient())
+
+    async def steps(call, session):
+        assert (await call("get_run_trace", workflow_id="demo", run_id="r1"))["ok"] is True
+        assert (await call("record_feedback", workflow_id="demo", text="better", source="user_feedback"))["ok"] is True
+        assert (await call(
+            "begin_attribution", workflow_id="demo", feedback_id="f1", run_id="r1", target="Echo",
+        ))["ok"] is True
+        assert (await call(
+            "submit_attribution", workflow_id="demo", session_id="sess",
+            submission={"status": "NODE_FAULT", "reason": "wrong"},
+        ))["ok"] is True
+        assert (await call("get_attribution_state", workflow_id="demo", session_id="sess"))["ok"] is True
+        assert (await call("stop_attribution", workflow_id="demo", session_id="sess", reason="done"))["ok"] is True
+        assert (await call("create_eval_suite", workflow_id="demo", suite_id="s1"))["ok"] is True
+        assert (await call("begin_evaluation", workflow_id="demo", suite_id="s1", expected="ECHO"))["ok"] is True
+        assert (await call(
+            "submit_evaluation", workflow_id="demo", evaluation_id="e1",
+            submission={"results": [{"criterion_id": "c1", "score": 1.0, "pass": True}]},
+        ))["ok"] is True
+        assert (await call(
+            "begin_improvement", workflow_id="demo", suite_id="s1", intent="better", diagnosis_id="d1",
+        ))["ok"] is True
+        assert (await call("get_improvement_state", workflow_id="demo", session_id="sess"))["ok"] is True
+        assert (await call(
+            "submit_candidate", workflow_id="demo", session_id="sess",
+            artifacts={"code": "x"}, target="Echo", task_id="t1",
+        ))["ok"] is True
+        assert (await call("stop_improvement", workflow_id="demo", session_id="sess", reason="done"))["ok"] is True
+
+    run(mcp, steps)
+    names = [name for name, _args, _kwargs in calls]
+    assert names == [
+        "get_run_trace", "record_feedback", "begin_attribution", "submit_attribution",
+        "get_attribution_state", "stop_attribution", "create_eval_suite", "begin_evaluation",
+        "submit_evaluation", "begin_improvement", "get_improvement_state", "submit_candidate",
+        "stop_improvement",
+    ]
+    submit_call = next(item for item in calls if item[0] == "submit_candidate")
+    assert submit_call[2]["artifacts"] == {"code": "x"}
+    assert submit_call[2]["target"] == "Echo" and submit_call[2]["task_id"] == "t1"

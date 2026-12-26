@@ -7,6 +7,7 @@
 # Modified 2026-11-26: expose GET /api/steps and validate declared inputs_format on run-step.
 # Modified 2026-11-27: use DAG-aware utter_core.service.run_journal.RunJournal to rotate run IDs per workflow pass.
 # Modified 2026-12-11: expose the bound ACTION on GET /api/steps and fail fast on an engine without the protocol.
+# Modified 2026-12-17: attach the optional run trace sink when the engine supports TRACE_PROTOCOL_VERSION.
 from __future__ import annotations
 
 import base64
@@ -142,6 +143,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             steps_meta=STEP_CHAIN,
             pool=PIPELINE_POOL,
         )
+        if int(getattr(ag_ui_workflow, "TRACE_PROTOCOL_VERSION", 0) or 0) >= 1:
+            ENGINE.trace_sink = RUN_JOURNAL.trace_sink
         yield
     finally:
         try:

@@ -22,6 +22,7 @@
 # Modified 2026-12-07: normalize type imports, optional annotations, and guarded attribute access for Ruff.
 # Modified 2026-12-14: document host ACTION protocol, capability discovery, and run_step event trimming.
 # Modified 2026-12-16: rebrand to Utter for the Utter distribution.
+# Modified 2026-12-18: expose feedback-diagnosis and evaluation contract tools.
 """FastMCP server exposing the Utter workflow builder and service manager to a coding agent."""
 
 from __future__ import annotations
@@ -111,6 +112,27 @@ Running a workflow
   `completed`, rejected submissions return `findings`, and duplicates return `replayed=true`.
 Build state lives in this server process and in <workspace>/workflows/<id>/build/events.jsonl; after a restart call
 begin_build again: published nodes are reused.
+
+Trace, backward attribution, evaluation and gated improvement
+- get_run_trace(workflow_id, run_id) returns the per-step trace: normalized input, dependency outputs, output
+  card/derived, errors, timing and session_state key access. get_evidence also returns a trace reference.
+- record_feedback stores free text. begin_attribution starts backward attribution from feedback, a target node,
+  or explicit targets: it returns a contract packet when an agent decision is needed (feedback targets, global
+  localization, subgraph search, node attribution, backward inference, upstream mapping) or a final Diagnosis.
+  submit_attribution answers the current contract and continues the recursive search; get_attribution_state
+  shows state and next_action; stop_attribution records a partial Diagnosis.
+- Diagnosis contains findings (scope, target_node, execution_node_id, fault_type, reason, confidence, evidence)
+  plus unresolved_requirements, search_budget_used, attribution_depth, stop_reason and strategies. Attribution
+  is read-only and never edits the workflow.
+- create_eval_suite creates an immutable versioned suite (criteria + cases split search/gate).
+  begin_evaluation builds an evaluation request from feedback, criteria, current result and an optional expected
+  (true) result: with an injected evaluator it returns the report, otherwise it returns an evaluation contract
+  for you to score `current_result`; submit_evaluation stores your {results, baseline_results} submission.
+- begin_improvement accepts a diagnosis_id (or diagnosis/target), issues a candidate contract task, and
+  get_improvement_state shows it. submit_candidate puts candidate code/graph into candidates/<id>/ and never
+  touches active nodes; only the VersionGate can promote a candidate after hard checks and a non-regressing,
+  strictly better score in the same frozen evaluation epoch. stop_improvement ends the session.
+
 """
 
 
@@ -402,6 +424,178 @@ def create_server() -> Any:
     async def get_evidence(workflow_id: str, run_id: str = "latest") -> str:
         """Run journal plus service log tail, to pass as `runtime_evidence` to begin_build."""
         return await _call("get_evidence", lambda: {"evidence": _get_client().evidence(workflow_id, run_id)})
+
+    @utter_mcp.tool()
+    async def get_run_trace(workflow_id: str, run_id: str = "latest") -> str:
+        """Structured trace of one run: per-step input, dependency outputs, output, error and state access."""
+        return await _call("get_run_trace", lambda: {"trace": _get_client().get_run_trace(workflow_id, run_id)})
+
+    # -- feedback, evaluation, diagnosis and improvement ------------------------------------
+    @utter_mcp.tool()
+    async def record_feedback(
+        workflow_id: str,
+        text: str,
+        source: str = "user_feedback",
+        feedback_id: str | None = None,
+    ) -> str:
+        """Store a free-text feedback record for a workflow run or output."""
+        return await _call(
+            "record_feedback",
+            lambda: _get_client().record_feedback(workflow_id, text, source=source, feedback_id=feedback_id),
+        )
+
+    @utter_mcp.tool()
+    async def begin_attribution(
+        workflow_id: str,
+        feedback_id: str | None = None,
+        run_id: str = "latest",
+        target: str | None = None,
+        budget: dict[str, Any] | None = None,
+    ) -> str:
+        """Start backward attribution; returns the next contract packet or the final Diagnosis."""
+        return await _call(
+            "begin_attribution",
+            lambda: _get_client().begin_attribution(
+                workflow_id, feedback_id, run_id=run_id, target=target, budget=budget,
+            ),
+        )
+
+    @utter_mcp.tool()
+    async def submit_attribution(
+        workflow_id: str,
+        session_id: str,
+        submission: dict[str, Any],
+    ) -> str:
+        """Submit an agent answer for the current attribution contract and continue the search."""
+        return await _call(
+            "submit_attribution",
+            lambda: _get_client().submit_attribution(workflow_id, session_id, submission),
+        )
+
+    @utter_mcp.tool()
+    async def get_attribution_state(workflow_id: str, session_id: str) -> str:
+        """Reduced attribution-session state: status, pending contract, next_action and Diagnosis."""
+        return await _call(
+            "get_attribution_state",
+            lambda: _get_client().get_attribution_state(workflow_id, session_id),
+        )
+
+    @utter_mcp.tool()
+    async def stop_attribution(workflow_id: str, session_id: str, reason: str = "") -> str:
+        """Stop an attribution session and record a partial Diagnosis."""
+        return await _call(
+            "stop_attribution",
+            lambda: _get_client().stop_attribution(workflow_id, session_id, reason),
+        )
+
+    @utter_mcp.tool()
+    async def create_eval_suite(
+        workflow_id: str,
+        suite_id: str | None = None,
+        version: int = 1,
+        criteria: Any = None,
+        cases: Any = None,
+        description: str = "",
+        aggregation_policy: dict[str, Any] | None = None,
+    ) -> str:
+        """Create an immutable versioned evaluation suite (criteria + cases with search/gate split)."""
+        return await _call(
+            "create_eval_suite",
+            lambda: _get_client().create_eval_suite(
+                workflow_id, suite_id, version=version, criteria=criteria or [],
+                cases=cases or [], description=description, aggregation_policy=aggregation_policy,
+            ),
+        )
+
+    @utter_mcp.tool()
+    async def begin_evaluation(
+        workflow_id: str,
+        feedback_id: str | None = None,
+        suite_id: str | None = None,
+        suite_version: int | None = None,
+        run_id: str = "latest",
+        expected: Any = None,
+    ) -> str:
+        """Build an evaluation request from feedback/criteria/current/expected; return a contract or report."""
+        return await _call(
+            "begin_evaluation",
+            lambda: _get_client().begin_evaluation(
+                workflow_id, feedback_id=feedback_id, suite_id=suite_id, suite_version=suite_version,
+                run_id=run_id, expected=expected,
+            ),
+        )
+
+    @utter_mcp.tool()
+    async def submit_evaluation(
+        workflow_id: str,
+        evaluation_id: str,
+        submission: dict[str, Any],
+    ) -> str:
+        """Submit agent results ({results, baseline_results}) for a pending evaluation."""
+        return await _call(
+            "submit_evaluation",
+            lambda: _get_client().submit_evaluation(workflow_id, evaluation_id, submission),
+        )
+
+    @utter_mcp.tool()
+    async def begin_improvement(
+        workflow_id: str,
+        suite_id: str,
+        intent: str = "",
+        suite_version: int | None = None,
+        run_id: str = "latest",
+        feedback_id: str = "",
+        diagnosis_id: str = "",
+        target: str | None = None,
+        budget: dict[str, Any] | None = None,
+        min_gain: float | None = None,
+        expected: Any = None,
+    ) -> str:
+        """Start a gated improvement session from a Diagnosis and issue the first candidate task."""
+        return await _call(
+            "begin_improvement",
+            lambda: _get_client().begin_improvement(
+                workflow_id, intent, suite_id=suite_id, suite_version=suite_version, run_id=run_id,
+                feedback_id=feedback_id, diagnosis_id=diagnosis_id, target=target, budget=budget,
+                min_gain=min_gain, expected=expected,
+            ),
+        )
+
+    @utter_mcp.tool()
+    async def get_improvement_state(workflow_id: str, session_id: str) -> str:
+        """Reduced improvement-session state, open candidate task and candidate history."""
+        return await _call(
+            "get_improvement_state",
+            lambda: _get_client().get_improvement_state(workflow_id, session_id),
+        )
+
+    @utter_mcp.tool()
+    async def submit_candidate(
+        workflow_id: str,
+        session_id: str,
+        artifacts: dict[str, Any] | None = None,
+        node_artifacts: dict[str, dict[str, Any]] | None = None,
+        graph: Any = None,
+        kind: str | None = None,
+        target: str | None = None,
+        task_id: str | None = None,
+    ) -> str:
+        """Submit one candidate overlay (node code/test and/or full graph); VersionGate decides promotion."""
+        return await _call(
+            "submit_candidate",
+            lambda: _get_client().submit_candidate(
+                workflow_id, session_id, artifacts=artifacts, node_artifacts=node_artifacts,
+                graph=graph, kind=kind, target=target, task_id=task_id,
+            ),
+        )
+
+    @utter_mcp.tool()
+    async def stop_improvement(workflow_id: str, session_id: str, reason: str = "") -> str:
+        """Stop an improvement session; candidates and published versions stay on disk."""
+        return await _call(
+            "stop_improvement",
+            lambda: _get_client().stop_improvement(workflow_id, session_id, reason),
+        )
 
     return utter_mcp
 

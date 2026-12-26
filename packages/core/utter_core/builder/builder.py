@@ -7,6 +7,7 @@
 # Modified 2026-12-07: modernize collection imports.
 # Modified 2026-12-11: report the contract and engine action-protocol versions from describe/verify.
 # Modified 2026-12-16: rebrand to Utter for the Utter distribution.
+# Modified 2026-12-19: expose backward attribution sessions, evaluation contracts and improvement sessions.
 """The workflow builder: a deterministic pipeline a host coding agent drives.
 
 Utter no longer writes code. A build is a native ag_ui_workflow run whose gate steps
@@ -49,7 +50,7 @@ from utter_core.builder.gates import (
 from utter_core.builder.journal import BuildBoard, BuildJournal
 from utter_core.builder.store import WorkflowFilesModified, WorkflowRecord, WorkflowStore
 from utter_core.builder.verify import topological_order, validate_graph_structure
-from utter_core.engine_support import action_protocol_version
+from utter_core.engine_support import action_protocol_version, trace_protocol_version
 from utter_core.tools.workflow_engine import UtterWorkflowEngine, init_workflow_engine
 
 _SETTLE_SECONDS = 30.0
@@ -228,6 +229,7 @@ class WorkflowBuilder:
         report = self.store(workflow_id).verify(include_service=include_service)
         report["contract_version"] = CONTRACT_VERSION
         report["action_protocol_version"] = action_protocol_version()
+        report["trace_protocol_version"] = trace_protocol_version()
         return report
 
     def read_artifact(
@@ -235,6 +237,288 @@ class WorkflowBuilder:
     ) -> dict[str, Any]:
         """Return verified read-only text of one Utter-owned artifact."""
         return self.store(workflow_id).read_artifact(slot, node=node, version=version)
+
+    # -- traces, feedback, backward attribution and improvement ------------------------------
+    def _resolve_run_id(self, workflow_id: str, run_id: str) -> str:
+        if run_id != "latest":
+            return run_id
+        return self.store(workflow_id).latest_run_id()
+
+    def get_run_trace(self, workflow_id: str, run_id: str = "latest") -> dict[str, Any]:
+        """Load one run's structured trace (inputs, dependencies, outputs, state access)."""
+        from utter_core.observe.trace import RunTrace
+
+        store = self.store(workflow_id)
+        return RunTrace.load(store.directory, self._resolve_run_id(workflow_id, run_id)).to_dict()
+
+    def record_feedback(
+        self,
+        workflow_id: str,
+        text: str,
+        *,
+        source: str = "user_feedback",
+        feedback_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Store raw user feedback for backward attribution."""
+        from utter_core.evaluate.feedback import FeedbackRecord
+
+        self._require_integrity(workflow_id, include_service=False)
+        record = FeedbackRecord(
+            feedback_id=feedback_id or uuid.uuid4().hex,
+            workflow_id=workflow_id,
+            text=str(text or ""),
+            source=source,
+        )
+        return self.store(workflow_id).save_feedback(record)
+
+    def begin_attribution(
+        self,
+        workflow_id: str,
+        feedback_id: str | None = None,
+        *,
+        run_id: str = "latest",
+        target: Any = None,
+        targets: Any = None,
+        requirements: Any = None,
+        expected: Any = None,
+        budget: Mapping[str, Any] | None = None,
+        trace: Mapping[str, Any] | None = None,
+        strategies: Any = None,
+    ) -> dict[str, Any]:
+        """Start backward attribution; returns the next agent contract or the final Diagnosis."""
+        from utter_core.localize.orchestrator import AttributionOrchestrator
+
+        self._require_integrity(workflow_id, include_service=False)
+        store = self.store(workflow_id)
+        orchestrator = AttributionOrchestrator.start(
+            store,
+            feedback_id=feedback_id or "",
+            target=target,
+            targets=targets,
+            requirements=requirements,
+            expected=expected,
+            run_id=self._resolve_run_id(workflow_id, run_id) if trace is None else run_id,
+            trace=trace,
+            budget=budget,
+            strategies=strategies,
+        )
+        return orchestrator.advance()
+
+    def submit_attribution(
+        self,
+        workflow_id: str,
+        session_id: str,
+        submission: Mapping[str, Any],
+        *,
+        strategies: Any = None,
+    ) -> dict[str, Any]:
+        """Submit an agent answer for the current attribution contract and continue the search."""
+        from utter_core.localize.orchestrator import AttributionOrchestrator
+
+        self._require_integrity(workflow_id, include_service=False)
+        orchestrator = AttributionOrchestrator.load(
+            self.store(workflow_id), session_id, strategies=strategies,
+        )
+        return orchestrator.submit(submission)
+
+    def get_attribution_state(self, workflow_id: str, session_id: str) -> dict[str, Any]:
+        """Reduced state of an attribution session, including its pending contract or Diagnosis."""
+        from utter_core.localize.orchestrator import AttributionOrchestrator
+
+        return AttributionOrchestrator.load(self.store(workflow_id), session_id).state_view()
+
+    def stop_attribution(self, workflow_id: str, session_id: str, reason: str = "") -> dict[str, Any]:
+        """Stop an attribution session and record a partial Diagnosis."""
+        from utter_core.localize.orchestrator import AttributionOrchestrator
+
+        self._require_integrity(workflow_id, include_service=False)
+        return AttributionOrchestrator.load(self.store(workflow_id), session_id).stop(reason)
+
+    def create_eval_suite(
+        self,
+        workflow_id: str,
+        suite_id: str | None = None,
+        *,
+        version: int = 1,
+        criteria: Any = (),
+        cases: Any = (),
+        description: str = "",
+        aggregation_policy: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Create an immutable versioned EvalSuite under evals/suites/."""
+        from utter_core.evaluate.criterion import Criterion
+        from utter_core.evaluate.eval_case import EvalCase
+        from utter_core.evaluate.eval_suite import EvalSuite
+
+        self._require_integrity(workflow_id, include_service=False)
+        store = self.store(workflow_id)
+        suite = EvalSuite(
+            suite_id=suite_id or uuid.uuid4().hex,
+            workflow_id=workflow_id,
+            version=int(version),
+            criteria=Criterion.from_list(criteria),
+            cases=[
+                item if isinstance(item, EvalCase) else EvalCase.from_dict(item)
+                for item in (cases or [])
+            ],
+            description=description,
+            aggregation_policy=dict(aggregation_policy or {"min_gain": 0.0}),
+        )
+        path = store.save_eval_suite(suite)
+        return {"suite": suite.to_dict(), "path": path, "epoch": suite.epoch()}
+
+    def begin_evaluation(
+        self,
+        workflow_id: str,
+        *,
+        feedback_id: str | None = None,
+        suite_id: str | None = None,
+        suite_version: int | None = None,
+        run_id: str = "latest",
+        expected: Any = None,
+        trace: Mapping[str, Any] | None = None,
+        evaluator: Any = None,
+    ) -> dict[str, Any]:
+        """Ask an evaluator to score the run; returns its contract or its report."""
+        from utter_core.evaluate.evaluation_request import EvaluationRequest
+        from utter_core.evaluate.agent_evaluator import AgentEvaluator
+        from utter_core.observe.trace import RunTrace
+
+        self._require_integrity(workflow_id, include_service=False)
+        store = self.store(workflow_id)
+        resolved_evaluator = evaluator or AgentEvaluator()
+        suite = store.load_eval_suite(suite_id, suite_version) if suite_id else None
+        feedback = store.load_feedback(feedback_id) if feedback_id else None
+        if trace is None:
+            run_trace = RunTrace.load(store.directory, self._resolve_run_id(workflow_id, run_id))
+        else:
+            run_trace = trace if isinstance(trace, RunTrace) else RunTrace.from_dict(trace)
+        request = EvaluationRequest(
+            evaluation_id=uuid.uuid4().hex,
+            workflow_id=workflow_id,
+            workflow_version=run_trace.workflow_version,
+            run_id=run_trace.run_id,
+            feedback=feedback.text if feedback else "",
+            criteria=list(suite.criteria) if suite else [],
+            current=run_trace.final_outputs(),
+            expected=expected,
+            epoch=suite.epoch(resolved_evaluator.name) if suite else {},
+        )
+        submission = resolved_evaluator.evaluate(request)
+        if submission is None:
+            store.save_pending_evaluation(request)
+            return {
+                "status": "awaiting_evaluation",
+                "evaluation_id": request.evaluation_id,
+                "contract": resolved_evaluator.contract(request),
+            }
+        report = resolved_evaluator.collect(request, submission)["candidate"]
+        return store.save_evaluation(report)
+
+    def submit_evaluation(
+        self,
+        workflow_id: str,
+        evaluation_id: str,
+        submission: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Submit agent results for a pending evaluation; completes it or resumes an improvement session."""
+        from utter_core.evaluate.evaluation_request import EvaluationRequest
+        from utter_core.evaluate.agent_evaluator import AgentEvaluator
+        from utter_core.improve.session import ImprovementSession
+
+        self._require_integrity(workflow_id, include_service=False)
+        store = self.store(workflow_id)
+        pending = store.load_pending_evaluation(evaluation_id)
+        request = EvaluationRequest.from_dict(pending)
+        session_id = str(pending.get("session_id") or "")
+        candidate_id = str(pending.get("candidate_id") or "")
+        if session_id:
+            session = ImprovementSession(store, session_id, settings=self.settings)
+            return session.resume_evaluation(request, candidate_id, submission)
+        outcome = AgentEvaluator().collect(request, submission)
+        store.delete_pending_evaluation(evaluation_id)
+        return store.save_evaluation(outcome["candidate"])
+
+    def begin_improvement(
+        self,
+        workflow_id: str,
+        intent: str = "",
+        *,
+        suite_id: str,
+        suite_version: int | None = None,
+        run_id: str = "latest",
+        feedback_id: str = "",
+        diagnosis_id: str = "",
+        diagnosis: Mapping[str, Any] | None = None,
+        target: str | None = None,
+        budget: Mapping[str, Any] | None = None,
+        min_gain: float | None = None,
+        trace: Mapping[str, Any] | None = None,
+        expected: Any = None,
+    ) -> dict[str, Any]:
+        """Start an improvement session from a Diagnosis, then issue the first candidate task."""
+        from utter_core.improve.session import ImprovementSession
+
+        self._require_integrity(workflow_id, include_service=False)
+        store = self.store(workflow_id)
+        resolved = diagnosis if diagnosis is not None else (store.load_diagnostic(diagnosis_id) if diagnosis_id else None)
+        session = ImprovementSession.start(
+            store,
+            intent=intent,
+            suite_id=suite_id,
+            suite_version=suite_version,
+            run_id=run_id,
+            feedback_id=feedback_id,
+            diagnosis=resolved,
+            target=target,
+            budget=budget,
+            min_gain=min_gain,
+            trace=trace,
+            expected=expected,
+        )
+        return session.state
+
+    def get_improvement_state(self, workflow_id: str, session_id: str) -> dict[str, Any]:
+        """Reduced state of an improvement session, including its open task or pending evaluation."""
+        from utter_core.improve.session import ImprovementSession
+
+        return ImprovementSession.state_of(self.store(workflow_id), session_id)
+
+    def submit_candidate(
+        self,
+        workflow_id: str,
+        session_id: str,
+        *,
+        artifacts: Mapping[str, Any] | None = None,
+        node_artifacts: Mapping[str, Mapping[str, Any]] | None = None,
+        graph: Any = None,
+        kind: str | None = None,
+        target: str | None = None,
+        task_id: str | None = None,
+        evaluator: Any = None,
+    ) -> dict[str, Any]:
+        """Validate and replay one candidate overlay; evaluate and gate promotion through the evaluator."""
+        from utter_core.improve.session import ImprovementSession
+
+        self._require_integrity(workflow_id, include_service=False)
+        session = ImprovementSession(
+            self.store(workflow_id), session_id, evaluator=evaluator, settings=self.settings,
+        )
+        return session.submit(
+            artifacts=artifacts,
+            node_artifacts=node_artifacts,
+            graph=graph,
+            kind=kind,
+            target=target,
+            task_id=task_id,
+        )
+
+    def stop_improvement(self, workflow_id: str, session_id: str, reason: str = "") -> dict[str, Any]:
+        """Stop an improvement session; candidates and published versions are kept."""
+        from utter_core.improve.session import ImprovementSession
+
+        self._require_integrity(workflow_id, include_service=False)
+        return ImprovementSession(self.store(workflow_id), session_id).stop(reason)
 
     def _require_integrity(self, workflow_id: str, *, include_service: bool = False) -> None:
         record, store = self.record(workflow_id), self.store(workflow_id)

@@ -6,6 +6,7 @@
 # made DAG-aware so each workflow pass gets its own run_id and clears stale awaiting state.
 # Modified 2026-12-11: preserve bound ACTION payloads, track per-step action state, and redact policy fields.
 # Modified 2026-12-16: rebrand to Utter for the Utter distribution.
+# Modified 2026-12-17: attach an optional TraceRecorder sink and expose trace references in run.json.
 """DAG-aware per-pass filesystem run journal under `<workflow_root>/runs/`."""
 
 from __future__ import annotations
@@ -134,10 +135,26 @@ class RunJournal:
         self._explicit_version = workflow_version
         self._snapshots: dict[str, _RunSnapshot] = {}
         self._session_runs: dict[str, str] = {}
+        self._trace_sink: Any = None
         self.steps: dict[str, tuple[str, ...]] = {}
         self.head_steps: frozenset[str] = frozenset()
         self.tail_steps: frozenset[str] = frozenset()
         self.set_steps(steps if steps is not None else self._load_plan_steps())
+
+    @property
+    def trace_sink(self) -> Any:
+        """The optional engine trace sink writing ``runs/<run_id>/trace.jsonl``."""
+        if self._trace_sink is None:
+            from utter_core.observe.trace import TraceRecorder
+
+            self._trace_sink = TraceRecorder(
+                self.workflow_root,
+                workflow_version=self._detect_workflow_version(),
+            )
+        return self._trace_sink
+
+    def trace_path(self, run_id: str) -> Path:
+        return self.runs_dir / _safe_segment(run_id, "run") / "trace.jsonl"
 
     def _load_plan_steps(self) -> list[dict[str, Any]]:
         plan_path = self.workflow_root / "plan" / "workflow.json"
@@ -298,6 +315,11 @@ class RunJournal:
         awaiting = payload.get("awaiting")
         if isinstance(awaiting, Mapping) and isinstance(awaiting.get("action"), Mapping):
             payload["awaiting"] = {**awaiting, "action": _redact_action(awaiting["action"])}
+        trace_file = self.runs_dir / snap.run_id / "trace.jsonl"
+        payload["trace"] = {
+            "available": trace_file.is_file(),
+            "path": f"runs/{snap.run_id}/trace.jsonl",
+        }
         run_file = self.runs_dir / snap.run_id / "run.json"
         _write_json_atomic(run_file, payload)
         _write_json_atomic(

@@ -6,6 +6,8 @@
 # Modified 2026-12-07: modernize collection imports and the deferred return annotation.
 # Modified 2026-12-09: report integrity paths consistently across operating systems.
 # Modified 2026-12-16: rebrand to Utter for the Utter distribution.
+# Modified 2026-12-17: add asset digests, candidate overlays, diagnostics and atomic candidate promotion.
+# Modified 2026-12-18: persist feedback, eval suites, pending requests and evaluation reports.
 """On-disk workflow layout: plan files, versioned node bundles and the manifest.
 
 Layout under ``<workspace>/workflows/<workflow_id>/``::
@@ -22,10 +24,12 @@ Layout under ``<workspace>/workflows/<workflow_id>/``::
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 from typing import Any
@@ -38,6 +42,21 @@ _INTEGRITY_REMEDY = (
     "use Utter begin_build or begin_evolve to change a workflow."
 )
 _DIGEST_NODE_KEYS = ("source", "test", "markdown")
+_ASSET_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")
+
+
+_NODE_SLOTS = {"code": "source", "test": "test", "markdown": "markdown"}
+
+
+def _check_asset_id(value: str, kind: str) -> str:
+    text = str(value or "").strip()
+    if not _ASSET_ID.match(text):
+        raise ValueError(f"{kind} must match {_ASSET_ID.pattern}")
+    return text
+
+
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 class WorkflowFilesModified(RuntimeError):
@@ -101,6 +120,7 @@ class WorkflowRecord:
     errors: dict[str, str] = field(default_factory=dict)
     plan_digests: dict[str, str] = field(default_factory=dict)
     service_digests: dict[str, str] = field(default_factory=dict)
+    asset_digests: dict[str, str] = field(default_factory=dict)
     digests_tracked: bool = True
     process: Any = field(default=None, repr=False)
 
@@ -149,6 +169,7 @@ class WorkflowRecord:
             "errors": self.errors,
             "plan_digests": dict(self.plan_digests),
             "service_digests": dict(self.service_digests),
+            "asset_digests": dict(self.asset_digests),
         })
 
     @classmethod
@@ -165,6 +186,7 @@ class WorkflowRecord:
             errors=dict(data.get("errors", {})),
             plan_digests=dict(data.get("plan_digests", {})),
             service_digests=dict(data.get("service_digests", {})),
+            asset_digests=dict(data.get("asset_digests", {})),
             digests_tracked="plan_digests" in data,
         )
 
@@ -537,12 +559,433 @@ class WorkflowStore:
                                 "expected": None,
                                 "actual": _file_digest(path),
                             })
+        for relative, expected in sorted(self.record.asset_digests.items()):
+            mismatch = self._check_digest(self._resolve(relative), expected)
+            if mismatch is not None:
+                modified.append(mismatch)
         return {
             "ok": not modified,
             "workflow_id": self.workflow_id,
             "modified": modified,
             "remedy": "" if not modified else _INTEGRITY_REMEDY,
         }
+
+    # -- run, feedback and evaluation assets ------------------------------------------------
+    def latest_run_id(self) -> str:
+        path = self.directory / "runs" / "latest.json"
+        if not path.is_file():
+            raise FileNotFoundError(f"workflow {self.workflow_id} has no runs yet")
+        return str(json.loads(path.read_text(encoding="utf-8")).get("run_id") or "")
+
+    def _write_asset(self, relative: str, payload: Mapping[str, Any]) -> str:
+        write_json_atomic(self._resolve(relative), dict(payload))
+        return self.record_asset(relative)
+
+    def _read_asset(self, relative: str, error: str) -> Any:
+        path = self._resolve(relative)
+        if not path.is_file():
+            raise FileNotFoundError(error)
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def save_feedback(self, record: Any) -> dict[str, Any]:
+        relative = f"evals/feedback/{_check_asset_id(record.feedback_id, 'feedback_id')}.json"
+        self._write_asset(relative, record.to_dict())
+        return {**record.to_dict(), "path": relative}
+
+    def load_feedback(self, feedback_id: str) -> Any:
+        from utter_core.evaluate.feedback import FeedbackRecord
+
+        relative = f"evals/feedback/{_check_asset_id(feedback_id, 'feedback_id')}.json"
+        return FeedbackRecord.from_dict(self._read_asset(relative, f"feedback {feedback_id!r} not found"))
+
+    def save_eval_suite(self, suite: Any) -> str:
+        relative = f"evals/suites/{_check_asset_id(suite.suite_id, 'suite_id')}/{int(suite.version)}.json"
+        if self._resolve(relative).exists():
+            raise FileExistsError(f"eval suite {suite.suite_id!r} version {suite.version} already exists")
+        self._write_asset(relative, suite.to_dict())
+        return relative
+
+    def load_eval_suite(self, suite_id: str, version: int | None = None) -> Any:
+        from utter_core.evaluate.eval_suite import EvalSuite
+
+        safe = _check_asset_id(suite_id, "suite_id")
+        directory = self.directory / "evals" / "suites" / safe
+        if version is None:
+            versions = [int(path.stem) for path in directory.glob("*.json") if path.stem.isdigit()]
+            if not versions:
+                raise FileNotFoundError(f"no eval suite {safe!r} found")
+            version = max(versions)
+        relative = f"evals/suites/{safe}/{int(version)}.json"
+        return EvalSuite.from_dict(self._read_asset(relative, f"eval suite {safe!r} version {version} not found"))
+
+    def save_evaluation(self, report: Mapping[str, Any]) -> dict[str, Any]:
+        eval_id = _check_asset_id(str(report.get("eval_id") or ""), "eval_id")
+        relative = f"evals/reports/{eval_id}.json"
+        self._write_asset(relative, report)
+        return {**dict(report), "report_path": relative}
+
+    def load_evaluation(self, eval_id: str) -> dict[str, Any]:
+        relative = f"evals/reports/{_check_asset_id(eval_id, 'eval_id')}.json"
+        return self._read_asset(relative, f"evaluation report {eval_id!r} not found")
+
+    def save_pending_evaluation(
+        self,
+        request: Any,
+        *,
+        session_id: str = "",
+        candidate_id: str = "",
+    ) -> str:
+        relative = f"evals/requests/{_check_asset_id(request.evaluation_id, 'evaluation_id')}.json"
+        write_json_atomic(self._resolve(relative), {
+            **request.to_dict(),
+            "session_id": session_id,
+            "candidate_id": candidate_id or "",
+        })
+        return relative
+
+    def load_pending_evaluation(self, evaluation_id: str) -> dict[str, Any]:
+        relative = f"evals/requests/{_check_asset_id(evaluation_id, 'evaluation_id')}.json"
+        return self._read_asset(relative, f"evaluation request {evaluation_id!r} not found")
+
+    def delete_pending_evaluation(self, evaluation_id: str) -> None:
+        relative = f"evals/requests/{_check_asset_id(evaluation_id, 'evaluation_id')}.json"
+        self._resolve(relative).unlink(missing_ok=True)
+
+    # -- evaluation / diagnosis / candidate overlays -----------------------------------------
+    def record_asset(self, relative: str) -> str:
+        path = self._resolve(relative)
+        if not path.is_file():
+            raise FileNotFoundError(f"asset not found: {relative}")
+        digest = _file_digest(path)
+        self.record.asset_digests[relative] = digest
+        self.record.save()
+        return digest
+
+    def save_diagnostic(self, diagnosis: Mapping[str, Any]) -> dict[str, Any]:
+        diagnosis_id = _check_asset_id(str(diagnosis.get("diagnosis_id") or uuid.uuid4().hex), "diagnosis_id")
+        payload = {**dict(diagnosis), "diagnosis_id": diagnosis_id}
+        self._write_asset(f"diagnostics/{diagnosis_id}.json", payload)
+        return payload
+
+    def load_diagnostic(self, diagnosis_id: str) -> dict[str, Any]:
+        relative = f"diagnostics/{_check_asset_id(diagnosis_id, 'diagnosis_id')}.json"
+        return self._read_asset(relative, f"diagnosis {diagnosis_id!r} not found")
+
+    def save_attribution_session(self, session_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+        relative = f"attributions/{_check_asset_id(session_id, 'session_id')}.json"
+        self._write_asset(relative, payload)
+        return dict(payload)
+
+    def load_attribution_session(self, session_id: str) -> dict[str, Any]:
+        relative = f"attributions/{_check_asset_id(session_id, 'session_id')}.json"
+        return self._read_asset(relative, f"attribution session {session_id!r} not found")
+
+    def candidate_dir(self, candidate_id: str) -> Path:
+        return self.directory / "candidates" / _check_asset_id(candidate_id, "candidate_id")
+
+    def create_candidate(
+        self,
+        *,
+        kind: str,
+        target: str | None = None,
+        graph: Mapping[str, Any] | None = None,
+        node_artifacts: Mapping[str, Mapping[str, str]] | None = None,
+        baseline_version: int | None = None,
+        extra: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Write candidate node files/graph into an isolated overlay; active versions untouched."""
+        candidate_id = uuid.uuid4().hex
+        base = self.candidate_dir(candidate_id)
+        try:
+            (base / "files").mkdir(parents=True, exist_ok=False)
+            artifacts: dict[str, dict[str, str]] = {}
+            for name, slots in (node_artifacts or {}).items():
+                if not _ASSET_ID.match(name):
+                    raise ValueError(f"invalid node name in candidate: {name!r}")
+                written: dict[str, str] = {}
+                slot_paths = {
+                    "code": f"files/{name}/{name}.py",
+                    "test": f"files/{name}/tests/test_{name}.py",
+                    "markdown": f"files/{name}/node_docs/{name}.md",
+                }
+                for slot, text in slots.items():
+                    if slot not in slot_paths or not isinstance(text, str):
+                        continue
+                    relative = slot_paths[slot]
+                    target_path = base / relative
+                    target_path.parent.mkdir(parents=True, exist_ok=True)
+                    target_path.write_text(text, encoding="utf-8")
+                    written[slot] = relative
+                artifacts[name] = written
+            graph_rel: str | None = None
+            if graph is not None:
+                graph_rel = "workflow.json"
+                write_json_atomic(base / graph_rel, dict(graph))
+            snapshot = self.latest_workflow()
+            candidate = {
+                "schema_version": 1,
+                "candidate_id": candidate_id,
+                "workflow_id": self.workflow_id,
+                "kind": kind,
+                "target": target,
+                "baseline_version": int(
+                    baseline_version if baseline_version is not None else (snapshot["version"] if snapshot else 0)
+                ),
+                "status": "created",
+                "graph_path": graph_rel,
+                "artifacts": artifacts,
+                "findings": [],
+                "test": None,
+                "created_at": _utc_iso(),
+                "updated_at": _utc_iso(),
+                **dict(extra or {}),
+            }
+            write_json_atomic(base / "candidate.json", candidate)
+            relatives = [
+                "candidate.json",
+                *[rel for slots in artifacts.values() for rel in slots.values()],
+                *([graph_rel] if graph_rel else []),
+            ]
+            for relative in relatives:
+                self.record_asset(f"candidates/{candidate_id}/{relative}")
+            return candidate
+        except BaseException:
+            shutil.rmtree(base, ignore_errors=True)
+            raise
+
+    def load_candidate(self, candidate_id: str) -> dict[str, Any]:
+        relative = f"candidates/{_check_asset_id(candidate_id, 'candidate_id')}/candidate.json"
+        return self._read_asset(relative, f"candidate {candidate_id!r} not found")
+
+    def save_candidate(self, candidate: Mapping[str, Any]) -> dict[str, Any]:
+        candidate_id = _check_asset_id(str(candidate.get("candidate_id") or ""), "candidate_id")
+        payload = {**dict(candidate), "updated_at": _utc_iso()}
+        self._write_asset(f"candidates/{candidate_id}/candidate.json", payload)
+        return payload
+
+    def save_candidate_evaluation(self, candidate_id: str, report: Mapping[str, Any]) -> dict[str, Any]:
+        relative = f"candidates/{_check_asset_id(candidate_id, 'candidate_id')}/evaluation.json"
+        self._write_asset(relative, report)
+        return {"path": relative, "eval_id": report.get("eval_id")}
+
+    def save_candidate_gate(self, candidate_id: str, decision: Mapping[str, Any]) -> dict[str, Any]:
+        relative = f"candidates/{_check_asset_id(candidate_id, 'candidate_id')}/gate.json"
+        self._write_asset(relative, decision)
+        return {"path": relative}
+
+    def load_candidate_evaluation(self, candidate_id: str) -> dict[str, Any] | None:
+        path = self.candidate_dir(candidate_id) / "evaluation.json"
+        if not path.is_file():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def load_candidate_gate(self, candidate_id: str) -> dict[str, Any] | None:
+        path = self.candidate_dir(candidate_id) / "gate.json"
+        if not path.is_file():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def list_candidates(self) -> list[dict[str, Any]]:
+        directory = self.directory / "candidates"
+        result: list[dict[str, Any]] = []
+        if not directory.is_dir():
+            return result
+        for path in sorted(directory.glob("*/candidate.json")):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            result.append({
+                "candidate_id": data.get("candidate_id"),
+                "kind": data.get("kind"),
+                "target": data.get("target"),
+                "status": data.get("status"),
+                "baseline_version": data.get("baseline_version"),
+                "path": path.relative_to(self.directory).as_posix(),
+            })
+        return result
+
+    def candidate_node_files(self, candidate_id: str, name: str) -> dict[str, Path]:
+        candidate = self.load_candidate(candidate_id)
+        base = self.candidate_dir(candidate_id)
+        slots = (candidate.get("artifacts") or {}).get(name) or {}
+        return {slot: base / relative for slot, relative in slots.items()}
+
+    def candidate_graph(self, candidate_id: str) -> dict[str, Any] | None:
+        candidate = self.load_candidate(candidate_id)
+        graph_path = candidate.get("graph_path")
+        if not graph_path:
+            return None
+        path = self.candidate_dir(candidate_id) / str(graph_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"candidate graph missing: {path}")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+
+    def save_improvement_event(self, session_id: str, event: Mapping[str, Any]) -> dict[str, Any]:
+        relative = f"improvements/{_check_asset_id(session_id, 'session_id')}.jsonl"
+        path = self._resolve(relative)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        record = {"ts": _utc_iso(), **dict(event)}
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True, default=str) + "\n")
+        self.record_asset(relative)
+        return record
+
+    def load_improvement_events(self, session_id: str) -> list[dict[str, Any]]:
+        path = self._resolve(f"improvements/{_check_asset_id(session_id, 'session_id')}.jsonl")
+        if not path.is_file():
+            raise FileNotFoundError(f"improvement session {session_id!r} not found")
+        return [
+            payload
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip() and isinstance(payload := json.loads(line), dict)
+        ]
+
+    def promote_candidate(
+        self,
+        candidate_id: str,
+        gate_decision: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Atomically publish a gated candidate into active ``nodes/``, ``workflows/`` and plan."""
+        from utter_core.builder.contracts import CONTRACT_VERSION
+        from utter_core.builder.verify import topological_order
+
+        candidate = self.load_candidate(candidate_id)
+        if candidate.get("status") == "promoted":
+            return {
+                "candidate_id": candidate_id,
+                "promoted": True,
+                "already_promoted": True,
+                "workflow_version": candidate.get("promoted_version"),
+                "changed_nodes": candidate.get("promoted_nodes") or [],
+                "gate": gate_decision or candidate.get("gate"),
+            }
+        base = self.candidate_dir(candidate_id)
+        snapshot = self.latest_workflow()
+        current_version = int(snapshot["version"]) if snapshot else 0
+        baseline_version = int(candidate.get("baseline_version") or 0)
+        if baseline_version and current_version != baseline_version:
+            raise ValueError(
+                f"candidate {candidate_id} targets workflow version {baseline_version}, "
+                f"but active is {current_version}"
+            )
+        graph = self.candidate_graph(candidate_id) or (self.read_graph() or {"nodes": []})
+        requirement = self.read_requirement()
+        original_manifest = self.manifest_path.read_text(encoding="utf-8")
+        agent_path = self.directory / "agent.json"
+        original_agent = agent_path.read_text(encoding="utf-8") if agent_path.is_file() else ""
+        original_graph = (
+            self.record.graph_path.read_text(encoding="utf-8")
+            if self.record.graph_path.is_file() else None
+        )
+        with self._lock:
+            try:
+                artifacts = candidate.get("artifacts") or {}
+                changed: list[str] = []
+                raw_nodes = {
+                    str(node.get("name")): node
+                    for node in graph.get("nodes", [])
+                    if isinstance(node, Mapping) and node.get("name")
+                }
+                for name, slots in artifacts.items():
+                    files = {
+                        _NODE_SLOTS.get(str(slot), str(slot)): base / str(relative)
+                        for slot, relative in slots.items()
+                    }
+                    source = files.get("source")
+                    if source is None or not source.is_file():
+                        continue
+                    raw_node = raw_nodes.get(name, {})
+                    parent_digests: dict[str, str] = {}
+                    for parent in raw_node.get("depends", []) or []:
+                        parent_files = artifacts.get(str(parent)) or {}
+                        parent_code = base / parent_files["code"] if "code" in parent_files else None
+                        if parent_code is not None and parent_code.is_file():
+                            parent_digests[str(parent)] = text_digest(parent_code.read_text(encoding="utf-8"))
+                            continue
+                        latest_parent = self.latest_node(str(parent))
+                        if latest_parent is not None:
+                            parent_source = self.artifacts_of(latest_parent).get("source")
+                            if parent_source is not None and parent_source.is_file():
+                                parent_digests[str(parent)] = text_digest(parent_source.read_text(encoding="utf-8"))
+                    fingerprint_inputs = {
+                        "scheme": "utter-agent-1",
+                        "spec": fingerprint_json(raw_node),
+                        "parents": parent_digests,
+                    }
+                    source_text = source.read_text(encoding="utf-8")
+                    self.publish_node(
+                        name,
+                        fingerprint_json(fingerprint_inputs),
+                        files,
+                        extra={
+                            "scheme": "utter-agent-1",
+                            "fingerprint_inputs": fingerprint_inputs,
+                            "contract_version": CONTRACT_VERSION,
+                            "source_digest": text_digest(source_text),
+                            "spec": raw_node,
+                            "promoted_from_candidate": candidate_id,
+                        },
+                    )
+                    changed.append(name)
+                node_order = topological_order(graph)
+                workflow_record, created = self.publish_workflow(node_order, graph, requirement, changed)
+                if candidate.get("graph_path"):
+                    self.write_graph(graph)
+                    self.record.clear_errors("graph")
+                    self.record.save()
+                decision = dict(gate_decision or candidate.get("gate") or {})
+                decision.update({
+                    "candidate_id": candidate_id,
+                    "decision": "promoted",
+                    "promoted": True,
+                    "workflow_version": workflow_record["version"],
+                    "changed_nodes": changed,
+                    "updated_at": _utc_iso(),
+                })
+                self.save_candidate_gate(candidate_id, decision)
+                updated = {
+                    **candidate,
+                    "status": "promoted",
+                    "gate": decision,
+                    "promoted_version": workflow_record["version"],
+                    "promoted_nodes": changed,
+                    "promoted_at": _utc_iso(),
+                }
+                self.save_candidate(updated)
+                promotion = {
+                    "candidate_id": candidate_id,
+                    "workflow_id": self.workflow_id,
+                    "baseline_version": baseline_version,
+                    "workflow_version": workflow_record["version"],
+                    "created_snapshot": created,
+                    "changed_nodes": changed,
+                    "gate": decision,
+                    "promoted_at": updated["promoted_at"],
+                }
+                promotion_rel = f"promotions/{candidate_id}.json"
+                write_json_atomic(self.directory / promotion_rel, promotion)
+                self.record_asset(promotion_rel)
+                return {
+                    "candidate_id": candidate_id,
+                    "promoted": True,
+                    "workflow_version": workflow_record["version"],
+                    "created_snapshot": created,
+                    "changed_nodes": changed,
+                    "gate": decision,
+                }
+            except BaseException:
+                self.manifest_path.write_text(original_manifest, encoding="utf-8")
+                if original_agent:
+                    agent_path.write_text(original_agent, encoding="utf-8")
+                    restored = json.loads(original_agent)
+                    self.record.plan_digests = dict(restored.get("plan_digests") or {})
+                    self.record.service_digests = dict(restored.get("service_digests") or {})
+                    self.record.asset_digests = dict(restored.get("asset_digests") or {})
+                    self.record.errors = dict(restored.get("errors") or {})
+                if original_graph is None:
+                    self.record.graph_path.unlink(missing_ok=True)
+                else:
+                    self.record.graph_path.write_text(original_graph, encoding="utf-8")
+                raise
 
     def read_artifact(
         self,

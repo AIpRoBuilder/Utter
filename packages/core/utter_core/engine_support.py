@@ -4,6 +4,7 @@
 # Upstream: https://github.com/AIpRoBuilder/FlowX
 # Added 2026-12-11: detect the installed engine's ACTION protocol support at build time.
 # Modified 2026-12-16: rebrand to Utter for the Utter distribution.
+# Added 2026-12-17: probe the optional TRACE_PROTOCOL_VERSION capability.
 """Capabilities of the installed ``ag_ui_workflow`` engine."""
 
 from __future__ import annotations
@@ -17,6 +18,16 @@ def action_protocol_version() -> int:
         from ag_ui_workflow import ACTION_PROTOCOL_VERSION
 
         return int(ACTION_PROTOCOL_VERSION)
+    except Exception:
+        return 0
+
+
+def trace_protocol_version() -> int:
+    """Detected engine trace protocol version; 0 when tracing is unavailable."""
+    try:
+        from ag_ui_workflow import TRACE_PROTOCOL_VERSION
+
+        return int(TRACE_PROTOCOL_VERSION)
     except Exception:
         return 0
 
@@ -35,4 +46,4 @@ def declares_action(source: str) -> bool:
     )
 
 
-__all__ = ["action_protocol_version", "declares_action"]
+__all__ = ["action_protocol_version", "declares_action", "trace_protocol_version"]

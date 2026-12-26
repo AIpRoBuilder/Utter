@@ -153,6 +153,17 @@ def node_contract() -> dict[str, Any]:
     }
 
 
+def candidate_contract() -> dict[str, Any]:
+    return {
+        "version": CONTRACT_VERSION,
+        "stage": "candidate",
+        "instructions": contract_text("candidate"),
+        "rules": [*rules_for("node"), *rules_for("graph")],
+        "node_types": render_workflow_step_meta_catalog(),
+        "action_spec": ACTION_SPEC_SCHEMA,
+    }
+
+
 def node_reference_text(meta_node_kind: str | None, ext_data: Any = None) -> str:
     """The base-class reference a node of this kind must follow."""
     return render_workflow_node_reference(
@@ -213,6 +224,21 @@ def submit_spec(stage: str, step_id: str, *, require_tests: bool = True) -> dict
     if stage == "graph":
         return {"slots": [{"name": "graph", "path": "plan/workflow.json", "required": True,
                            "note": "a JSON object or its text"}]}
+    if stage == "candidate":
+        return {
+            "slots": [
+                {"name": "code", "path": f"{step_id}.py", "required": False},
+                {"name": "test", "path": f"tests/test_{step_id}.py", "required": False},
+                {"name": "markdown", "path": f"node_docs/{step_id}.md", "required": False},
+                {"name": "graph", "path": "workflow.json", "required": False,
+                 "note": "a complete candidate workflow.json for interface/structure candidates"},
+            ],
+            "node_artifacts": {
+                "description": "For multi-node graph candidates: {node_name: {code, test, markdown}}",
+                "required": False,
+            },
+            "note": "Candidates are stored in an isolated overlay until the VersionGate promotes them.",
+        }
     return {"slots": [
         {"name": "code", "path": f"{step_id}.py", "required": True},
         {"name": "test", "path": f"tests/test_{step_id}.py", "required": require_tests},
@@ -225,6 +251,7 @@ __all__ = [
     "CONTRACT_VERSION",
     "ContractPacket",
     "GRAPH_SCHEMA",
+    "candidate_contract",
     "contract_text",
     "graph_contract",
     "make_task_id",

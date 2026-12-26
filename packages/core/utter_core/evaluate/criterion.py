@@ -20,7 +20,7 @@ class Criterion(Record):
     requirement_ids: list[str] = field(default_factory=list)
 
     @classmethod
-    def from_list(cls, items: Any) -> list["Criterion"]:
+    def from_list(cls, items: Any) -> list[Criterion]:
         return [item if isinstance(item, cls) else cls.from_dict(item) for item in (items or [])]
 
 

@@ -83,7 +83,7 @@ class TargetSet(Record):
         }
 
     @classmethod
-    def from_submission(cls, target_id: str, feedback_id: str, submission: Mapping[str, Any]) -> "TargetSet":
+    def from_submission(cls, target_id: str, feedback_id: str, submission: Mapping[str, Any]) -> TargetSet:
         constraints = TargetRequirement.from_list(submission.get("global_constraints"))
         for index, requirement in enumerate(constraints, 1):
             requirement.requirement_id = requirement.requirement_id or f"R{index}"

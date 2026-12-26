@@ -21,7 +21,7 @@ class EvaluationResult(Record):
     evaluator: str = "agent"
 
     @classmethod
-    def collect(cls, eval_id: str, items: Any, *, evaluator: str = "agent") -> list["EvaluationResult"]:
+    def collect(cls, eval_id: str, items: Any, *, evaluator: str = "agent") -> list[EvaluationResult]:
         if isinstance(items, Mapping):
             items = items.get("results") or []
         return [

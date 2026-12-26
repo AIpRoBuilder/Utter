@@ -22,7 +22,7 @@ from utter_core.localize.local_target import LocalTarget
 from utter_core.localize.localization_result import LocalizationResult
 from utter_core.localize.node_attribution_result import NodeAttributionResult
 from utter_core.localize.reverse_graph import ReverseGraph
-from utter_core.localize.strategies import AttributionStrategies, STAGE_STRATEGY
+from utter_core.localize.strategies import STAGE_STRATEGY, AttributionStrategies
 from utter_core.localize.target_requirement import TargetRequirement
 from utter_core.localize.target_set import TargetSet
 from utter_core.localize.upstream_mapping_result import UpstreamMappingResult
@@ -47,7 +47,7 @@ def _finding_key(item: Mapping[str, Any]) -> tuple[Any, ...]:
 class AttributionOrchestrator:
     def __init__(
         self,
-        store: "WorkflowStore",
+        store: WorkflowStore,
         state: dict[str, Any],
         *,
         strategies: AttributionStrategies | None = None,
@@ -82,7 +82,7 @@ class AttributionOrchestrator:
     @classmethod
     def start(
         cls,
-        store: "WorkflowStore",
+        store: WorkflowStore,
         *,
         feedback_id: str = "",
         target: Any = None,
@@ -93,7 +93,7 @@ class AttributionOrchestrator:
         trace: RunTrace | Mapping[str, Any] | None = None,
         budget: Mapping[str, Any] | AttributionBudget | None = None,
         strategies: AttributionStrategies | None = None,
-    ) -> "AttributionOrchestrator":
+    ) -> AttributionOrchestrator:
         strategies = strategies or AttributionStrategies()
         inline_trace = trace is not None
         if isinstance(trace, RunTrace):
@@ -132,11 +132,11 @@ class AttributionOrchestrator:
     @classmethod
     def load(
         cls,
-        store: "WorkflowStore",
+        store: WorkflowStore,
         session_id: str,
         *,
         strategies: AttributionStrategies | None = None,
-    ) -> "AttributionOrchestrator":
+    ) -> AttributionOrchestrator:
         return cls(store, store.load_attribution_session(session_id), strategies=strategies)
 
     @staticmethod

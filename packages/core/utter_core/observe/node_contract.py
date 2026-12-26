@@ -46,7 +46,7 @@ class NodeContract:
         raw: Mapping[str, Any],
         record: Mapping[str, Any] | None = None,
         source_path: Path | None = None,
-    ) -> "NodeContract":
+    ) -> NodeContract:
         source = cls._source_info(source_path) if source_path is not None else {}
         raw_inputs = raw.get("inputs_format")
         inputs_format = (

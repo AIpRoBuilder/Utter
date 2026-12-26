@@ -55,7 +55,7 @@ class LocalizationResult(Record):
         }
 
     @classmethod
-    def from_submission(cls, target_id: str, submission: Mapping[str, Any]) -> "LocalizationResult":
+    def from_submission(cls, target_id: str, submission: Mapping[str, Any]) -> LocalizationResult:
         scores = [dict(item) for item in (submission.get("candidate_scores") or []) if isinstance(item, Mapping)]
         instances = submission.get("candidate_output_instances")
         if instances is None:

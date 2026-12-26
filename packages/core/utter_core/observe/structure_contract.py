@@ -25,7 +25,7 @@ class GraphStructureContract:
         cls,
         nodes: Mapping[str, NodeContract],
         edges: Sequence[EdgeContract],
-    ) -> "GraphStructureContract":
+    ) -> GraphStructureContract:
         parents = {edge.parent for edge in edges}
         return cls(
             roots=[name for name, contract in nodes.items() if not contract.dependencies],

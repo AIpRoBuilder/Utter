@@ -100,7 +100,7 @@ class VersionGate:
 
     def apply(
         self,
-        store: "WorkflowStore",
+        store: WorkflowStore,
         candidate_id: str,
         decision: Mapping[str, Any],
     ) -> dict[str, Any]:

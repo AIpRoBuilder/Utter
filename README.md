@@ -24,6 +24,10 @@
 </p>
 
 <p align="center">
+  <a href="https://olud.ai/project/aiprobuilder-utter.html"><img src="https://olud.ai/badge.php?tool=aiprobuilder-utter" alt="olud.ai" /></a>
+</p>
+
+<p align="center">
   <a href="#key-features">✨ Features</a> ·
   <a href="#quickstart">🚀 Quick Start</a> ·
   <a href="#python-sdk">🐍 SDK</a> ·

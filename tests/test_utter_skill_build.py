@@ -9,6 +9,7 @@
 # Modified 2026-11-23: cover begin_evolve, verify_workflow, read_artifact, and rejecting Utter-owned file paths.
 # Modified 2026-12-07: sort imports for Ruff.
 # Modified 2026-12-16: rebrand to Utter for the Utter distribution.
+# Modified 2026-12-27: cover run traces, feedback attribution, evaluation, and gated candidate ops.
 from __future__ import annotations
 
 import importlib.util
@@ -116,6 +117,79 @@ def test_describe_workflow_dispatches_to_the_client():
     client.describe_workflow.assert_called_once_with(workflow_id="wf1")
 
 
+def test_feedback_evolution_ops_dispatch_to_the_client(tmp_path):
+    client = Mock()
+    code = tmp_path / "Echo.py"
+    code.write_text("class Echo:\n    pass\n", encoding="utf-8")
+    graph = tmp_path / "candidate_graph.json"
+    graph.write_text('{"nodes": []}', encoding="utf-8")
+
+    responses = run(
+        client,
+        {"op": "get_run_trace", "workflow_id": "wf", "run_id": None},
+        {"op": "record_feedback", "workflow_id": "wf", "text": "output wrong", "source": None, "feedback_id": None},
+        {"op": "begin_attribution", "workflow_id": "wf", "feedback_id": "f1", "run_id": None, "target": None, "budget": None},
+        {"op": "submit_attribution", "workflow_id": "wf", "session_id": "a1", "submission": {"status": "NODE_FAULT"}, "strategies": None},
+        {"op": "get_attribution_state", "workflow_id": "wf", "session_id": "a1"},
+        {"op": "stop_attribution", "workflow_id": "wf", "session_id": "a1", "reason": None},
+        {"op": "create_eval_suite", "workflow_id": "wf", "suite_id": None, "version": 2, "criteria": None,
+         "cases": None, "description": "echo suite", "aggregation_policy": None},
+        {"op": "begin_evaluation", "workflow_id": "wf", "suite_id": "s1", "feedback_id": None, "suite_version": None,
+         "run_id": None, "expected": None, "trace": None},
+        {"op": "submit_evaluation", "workflow_id": "wf", "evaluation_id": "e1", "submission": {"results": []}},
+        {"op": "begin_improvement", "workflow_id": "wf", "intent": "fix echo", "suite_id": "s1", "diagnosis_id": "d1",
+         "run_id": None, "min_gain": None},
+        {"op": "get_improvement_state", "workflow_id": "wf", "session_id": "i1"},
+        {"op": "submit_candidate", "workflow_id": "wf", "session_id": "i1", "task_id": "t1", "kind": None,
+         "target": None, "evaluator": None,
+         "artifacts": {"code": {"file": str(code)}},
+         "node_artifacts": {"Echo": {"test": {"file": str(code)}}},
+         "graph": {"file": str(graph)}},
+        {"op": "stop_improvement", "workflow_id": "wf", "session_id": "i1", "reason": "done"},
+        {"op": "stop"},
+    )
+
+    assert all(response["ok"] for response in responses)
+    client.get_run_trace.assert_called_once_with(workflow_id="wf")
+    client.record_feedback.assert_called_once_with(workflow_id="wf", text="output wrong")
+    client.begin_attribution.assert_called_once_with("wf", "f1")
+    client.submit_attribution.assert_called_once_with("wf", "a1", {"status": "NODE_FAULT"})
+    client.get_attribution_state.assert_called_once_with(workflow_id="wf", session_id="a1")
+    client.stop_attribution.assert_called_once_with(workflow_id="wf", session_id="a1")
+    client.create_eval_suite.assert_called_once_with("wf", None, version=2, description="echo suite")
+    client.begin_evaluation.assert_called_once_with("wf", suite_id="s1")
+    client.submit_evaluation.assert_called_once_with(workflow_id="wf", evaluation_id="e1", submission={"results": []})
+    client.begin_improvement.assert_called_once_with("wf", "fix echo", suite_id="s1", diagnosis_id="d1")
+    client.get_improvement_state.assert_called_once_with(workflow_id="wf", session_id="i1")
+    candidate_call = client.submit_candidate.call_args
+    assert candidate_call.args == ("wf", "i1")
+    assert candidate_call.kwargs["artifacts"]["code"] == "class Echo:\n    pass\n"
+    assert candidate_call.kwargs["node_artifacts"] == {"Echo": {"test": "class Echo:\n    pass\n"}}
+    assert candidate_call.kwargs["graph"] == '{"nodes": []}'
+    assert candidate_call.kwargs["task_id"] == "t1"
+    client.stop_improvement.assert_called_once_with(workflow_id="wf", session_id="i1", reason="done")
+
+
+def test_candidate_files_inside_utter_workflow_storage_are_rejected(tmp_path):
+    client = Mock()
+    builder = Mock()
+    builder.storage_dir = tmp_path / "ws" / "workflows"
+    client.builder = builder
+    inside = builder.storage_dir / "demo" / "candidates" / "x.py"
+    inside.parent.mkdir(parents=True)
+    inside.write_text("x = 1\n", encoding="utf-8")
+
+    responses = run(
+        client,
+        {"op": "submit_candidate", "workflow_id": "wf", "session_id": "i1",
+         "artifacts": {"code": {"file": str(inside)}}},
+        {"op": "stop"},
+    )
+
+    assert responses[0]["ok"] is False and "Utter-owned workflow storage" in responses[0]["error"]
+    client.submit_candidate.assert_not_called()
+
+
 def test_file_artifacts_are_read_as_text(tmp_path):
     code = tmp_path / "Echo.py"
     code.write_text("print('é')\n", encoding="utf-8")
@@ -182,6 +256,7 @@ def test_inspection_dispatch_and_close(monkeypatch, capsys):
     client.describe_workflow.return_value = {"workflow_id": "wf1", "nodes": []}
     client.verify_workflow.return_value = {"ok": True, "workflow_id": "wf1", "modified": [], "remedy": ""}
     client.read_artifact.return_value = {"workflow_id": "wf1", "slot": "graph", "content": "{}", "read_only": True}
+    client.get_run_trace.return_value = {"run_id": "r1", "steps": []}
     monkeypatch.setattr(inspect_workflow, "UtterClient", lambda **kwargs: client)
 
     assert inspect_workflow.main(["--workspace", "/tmp/work", "nodes", "--workflow-id", "wf1"]) == 0
@@ -190,12 +265,17 @@ def test_inspection_dispatch_and_close(monkeypatch, capsys):
     assert inspect_workflow.main([
         "--workspace", "/tmp/work", "read", "--workflow-id", "wf1", "--slot", "graph",
     ]) == 0
+    assert inspect_workflow.main(["--workspace", "/tmp/work", "trace", "--workflow-id", "wf1"]) == 0
+    assert inspect_workflow.main([
+        "--workspace", "/tmp/work", "trace", "--workflow-id", "wf1", "--run-id", "r2",
+    ]) == 0
 
     client.list_nodes.assert_called_once_with("wf1")
     client.describe_workflow.assert_called_once_with("wf1")
     client.verify_workflow.assert_called_once_with("wf1")
     client.read_artifact.assert_called_once_with("wf1", "graph", node=None, version=None)
-    assert client.__exit__.call_count == 4
+    assert client.get_run_trace.call_args_list == [((("wf1", "latest")), {}), (("wf1", "r2"), {})]
+    assert client.__exit__.call_count == 6
 
 
 def test_resolve_artifacts_rejects_paths_inside_utter_workflow_tree(tmp_path):

@@ -2,13 +2,14 @@
 <!-- Modified 2026-12-16: rebrand to Utter and center the README on "Utter it. It runs." -->
 <!-- Modified 2026-12-16: compress the README to essential introduction, structure, usage, and features. -->
 <!-- Modified 2026-12-19: document backward attribution contracts, execution instances and the 36-tool surface. -->
+<!-- Modified 2026-12-29: rename "workflow line" to "workflow". -->
 
 <p align="center">
   <img src="assets/utter_log.png" alt="Utter logo" width="180" />
 </p>
 
 <h2 align="center">Utter — Utter it. It runs.</h2>
-<h3 align="center">Turn a request into a running workflow line that learns and reuses what works.</h3>
+<h3 align="center">Turn a request into a running workflow that learns and reuses what works.</h3>
 
 <p align="center">
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
@@ -37,16 +38,16 @@
   <a href="#resources-and-community">📚 Docs</a>
 </p>
 
-Utter turns a request into a running **workflow line**—an **Agent Capability**: a saved, executable workflow with explicit steps, checks, versioned artifacts, and a local service runtime that your agent can run, interact with, and evolve. Under the hood, Utter is a **Workflow Compiler** (`WorkflowBuilder`) plus a local **Service Manager** (`ServiceManager`). Utter never calls an LLM itself: it hands structured contracts to your coding agent, audits and tests what comes back (`requirement` → `graph` → per-node `code` + `test`), publishes versioned, fingerprinted nodes, and runs the result as a local FastAPI service callable through MCP, the Python SDK, or CLI scripts (and buildable through A2A). Later requests reuse what worked and re-learn only what changed.
+Utter turns a request into a running **workflow**—an **Agent Capability**: a saved, executable workflow with explicit steps, checks, versioned artifacts, and a local service runtime that your agent can run, interact with, and evolve. Under the hood, Utter is a **Workflow Compiler** (`WorkflowBuilder`) plus a local **Service Manager** (`ServiceManager`). Utter never calls an LLM itself: it hands structured contracts to your coding agent, audits and tests what comes back (`requirement` → `graph` → per-node `code` + `test`), publishes versioned, fingerprinted nodes, and runs the result as a local FastAPI service callable through MCP, the Python SDK, or CLI scripts (and buildable through A2A). Later requests reuse what worked and re-learn only what changed.
 
-> Not to be confused: the optional [Utter Skill](skills/utter-workflows/SKILL.md) teaches a host agent *how to use Utter*; a **workflow line** is one saved, executable workflow under `<workspace>/workflows/<workflow_id>/`.
+> Not to be confused: the optional [Utter Skill](skills/utter-workflows/SKILL.md) teaches a host agent *how to use Utter*; a **workflow** is one saved, executable workflow under `<workspace>/workflows/<workflow_id>/`.
 
 **Original upstream:** [AIpRoBuilder/FlowX](https://github.com/AIpRoBuilder/FlowX) · [Attribution notice](NOTICE) · [Source provenance and verification](docs/PROVENANCE.md). Utter remains Apache-2.0 licensed; compliant forks and reuse are welcome.
 
 <a name="key-features"></a>
 ## ✨ Features
 
-Utter it. It runs. Turn an intent into an editable, reusable, agent-callable workflow line instead of a one-off answer.
+Utter it. It runs. Turn an intent into an editable, reusable, agent-callable workflow instead of a one-off answer.
 
 <p align="center">
   <img src="assets/picture-workflow-demo.gif" alt="Utter picture-generation workflow demo" width="90%" />
@@ -95,12 +96,12 @@ Register Utter in an MCP client (use absolute paths; hosts may not inherit your 
 
 Utter itself needs no LLM API key. Only workflows that call external services (search, image/video providers, …) need their own credentials, set in the process environment or that workflow's `service/service_<id>/.env`.
 
-### Build a workflow line
+### Build a workflow
 
 Ask your MCP-connected agent:
 
 ```text
-Use Utter to build a reusable workflow line named research_brief.
+Use Utter to build a reusable workflow named research_brief.
 It should accept a topic and research depth, collect and validate sources,
 produce a structured evidence summary, and return a clear request to the host
 agent when a judgment or additional input is needed.
@@ -210,7 +211,7 @@ flowchart TB
 
 ### Workspace storage
 
-Every workflow line lives under `<workspace>/workflows/<workflow_id>/`:
+Every workflow lives under `<workspace>/workflows/<workflow_id>/`:
 
 ```text
 plan/                              workflow.json, requirement_analysis.md, brief.md
@@ -247,7 +248,7 @@ WeChat QR code:
 - **Acknowledgements:** thanks [CGraph](https://github.com/ChunelFeng/CGraph) for the runtime DAG engine framework.
 - **License:** [Apache License 2.0](LICENSE). Keep the [NOTICE](NOTICE) attribution and [provenance](docs/PROVENANCE.md) record when redistributing. **Original upstream:** [AIpRoBuilder/FlowX](https://github.com/AIpRoBuilder/FlowX).
 
-Issues and pull requests are welcome; star the repo or share a workflow line you built.
+Issues and pull requests are welcome; star the repo or share a workflow you built.
 
 ### ⭐ Star History
 

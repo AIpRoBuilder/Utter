@@ -2,13 +2,14 @@
 <!-- Modified 2026-12-16: rebrand to Utter and center the README on "Utter it. It runs." -->
 <!-- Modified 2026-12-16: compress the README to essential introduction, structure, usage, and features. -->
 <!-- Modified 2026-12-19: document backward attribution contracts, execution instances and the 36-tool surface. -->
+<!-- Modified 2026-12-29: rename "工作流线" to "工作流". -->
 
 <p align="center">
   <img src="assets/utter_log.png" alt="Utter logo" width="180" />
 </p>
 
 <h2 align="center">Utter —— Utter it. It runs.</h2>
-<h3 align="center">把一句请求变成一条会运行、会学习、能复用有效做法的工作流线。</h3>
+<h3 align="center">把一句请求变成一条会运行、会学习、能复用有效做法的工作流。</h3>
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -37,9 +38,9 @@
   <a href="#resources-and-community">📚 文档与社区</a>
 </p>
 
-Utter 把一句请求变成一条会运行、会学习、能复用有效做法的**工作流线**，即 **Agent 可调用能力（Agent Capability）**：带有明确步骤、校验与测试、版本化产物以及本地服务运行时的可执行工作流，供你的 Agent 运行、交互并持续演进。在技术层面，Utter 是**工作流编译器（`WorkflowBuilder`）**与本地**服务管理器（`ServiceManager`）**的组合。Utter 自身不调用 LLM：它向你的编码 Agent 下发结构化契约，对返回的产物（`requirement` → `graph` → 每个节点的 `code` + `test`）执行审计与测试，发布带版本、带指纹的节点，并作为本地 FastAPI 服务运行，供宿主 Agent 通过 MCP、Python SDK 或 CLI 脚本调用（也可通过 A2A 构建）。下一次请求会复用已经有效的部分，只重新学习发生变化的部分。
+Utter 把一句请求变成一条会运行、会学习、能复用有效做法的**工作流**，即 **Agent 可调用能力（Agent Capability）**：带有明确步骤、校验与测试、版本化产物以及本地服务运行时的可执行工作流，供你的 Agent 运行、交互并持续演进。在技术层面，Utter 是**工作流编译器（`WorkflowBuilder`）**与本地**服务管理器（`ServiceManager`）**的组合。Utter 自身不调用 LLM：它向你的编码 Agent 下发结构化契约，对返回的产物（`requirement` → `graph` → 每个节点的 `code` + `test`）执行审计与测试，发布带版本、带指纹的节点，并作为本地 FastAPI 服务运行，供宿主 Agent 通过 MCP、Python SDK 或 CLI 脚本调用（也可通过 A2A 构建）。下一次请求会复用已经有效的部分，只重新学习发生变化的部分。
 
-> 请勿混淆：可选的 [Utter Skill](skills/utter-workflows/SKILL.md) 教宿主 Agent *如何使用 Utter*；**工作流线**则是保存在 `<workspace>/workflows/<workflow_id>/` 下的一条可执行工作流。
+> 请勿混淆：可选的 [Utter Skill](skills/utter-workflows/SKILL.md) 教宿主 Agent *如何使用 Utter*；**工作流**则是保存在 `<workspace>/workflows/<workflow_id>/` 下的一条可执行工作流。
 
 **原始上游：** [AIpRoBuilder/FlowX](https://github.com/AIpRoBuilder/FlowX) · [署名说明](NOTICE) · [源码来源与验证](docs/PROVENANCE.md)。Utter 仍采用 Apache-2.0 许可证；欢迎符合许可证要求的 Fork 与复用。
 
@@ -95,12 +96,12 @@ utter-mcp                   # 本地 stdio 入口（源码检出：python3.10 ru
 
 Utter 本身不需要 LLM API 密钥。只有调用外部服务（搜索、图像/视频服务商等）的工作流才需要各自的凭据，配置在进程环境变量或该工作流的 `service/service_<id>/.env` 中。
 
-### 构建一条工作流线
+### 构建一个工作流
 
 在已接入 `utter-mcp` 的宿主 Agent 中发送：
 
 ```text
-Use Utter to build a reusable workflow line named research_brief.
+Use Utter to build a reusable workflow named research_brief.
 It should accept a topic and research depth, collect and validate sources,
 produce a structured evidence summary, and return a clear request to the host
 agent when a judgment or additional input is needed.
@@ -178,7 +179,7 @@ with UtterClient(workspace="./workflows") as utter:
 
 ```mermaid
 flowchart TB
-  AGENT["宿主 / 编码 Agent<br/>（编写产物 · 运行工作流线 · 处理暂停交互）"] --> MCP["本地 stdio MCP"]
+  AGENT["宿主 / 编码 Agent<br/>（编写产物 · 运行工作流 · 处理暂停交互）"] --> MCP["本地 stdio MCP"]
   AGENT --> SDK["Python SDK / Skill CLI"]
   PEER["对等 Agent"] --> A2A["A2A（非流式构建任务）"]
   MCP --> BUILDER
@@ -210,7 +211,7 @@ flowchart TB
 
 ### 工作区存储
 
-每条工作流线均保存在 `<workspace>/workflows/<workflow_id>/` 下：
+每个工作流均保存在 `<workspace>/workflows/<workflow_id>/` 下：
 
 ```text
 plan/                              workflow.json、requirement_analysis.md、brief.md
@@ -247,7 +248,7 @@ logs/ · build/ · runs/             服务日志、build/events.jsonl、单次�
 - **致谢：** 感谢 [CGraph](https://github.com/ChunelFeng/CGraph) 为工作流执行提供运行时 DAG 引擎框架。
 - **许可证：** [Apache License 2.0](LICENSE)。重新分发时请保留 [NOTICE](NOTICE) 署名与[源码来源](docs/PROVENANCE.md)记录。**原始上游：** [AIpRoBuilder/FlowX](https://github.com/AIpRoBuilder/FlowX)。
 
-欢迎提交 Issue 和 Pull Request；也欢迎点 Star 或分享你构建的工作流线。
+欢迎提交 Issue 和 Pull Request；也欢迎点 Star 或分享你构建的工作流。
 
 ### ⭐ Star 历史
 

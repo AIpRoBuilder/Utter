@@ -250,8 +250,4 @@ WeChat QR code:
 
 Issues and pull requests are welcome; star the repo or share a workflow you built.
 
-### ⭐ Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=AIpRoBuilder/Utter&type=Date)](https://star-history.com/#AIpRoBuilder/Utter&Date)
-
 <p align="right"><a href="#readme-top">↑ Back to Top ↑</a></p>

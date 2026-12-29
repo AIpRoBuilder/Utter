@@ -247,10 +247,6 @@ WeChat QR code:
 - **Acknowledgements:** thanks [CGraph](https://github.com/ChunelFeng/CGraph) for the runtime DAG engine framework.
 - **License:** [Apache License 2.0](LICENSE). Keep the [NOTICE](NOTICE) attribution and [provenance](docs/PROVENANCE.md) record when redistributing. **Original upstream:** [AIpRoBuilder/FlowX](https://github.com/AIpRoBuilder/FlowX).
 
-Issues and pull requests are welcome; star the repo or share a workflow line you built.
-
-### ⭐ Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=AIpRoBuilder/Utter&type=Date)](https://star-history.com/#AIpRoBuilder/Utter&Date)
+Issues and pull requests are welcome; star the repo or share a workflow you built.
 
 <p align="right"><a href="#readme-top">↑ Back to Top ↑</a></p>

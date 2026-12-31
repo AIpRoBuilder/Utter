@@ -21,7 +21,7 @@ class TargetRequirement(Record):
     original_text: str = ""
 
     @classmethod
-    def from_list(cls, items: Any) -> list["TargetRequirement"]:
+    def from_list(cls, items: Any) -> list[TargetRequirement]:
         if isinstance(items, Mapping):
             items = items.get("global_constraints") or []
         return [

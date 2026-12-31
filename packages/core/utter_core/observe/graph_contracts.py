@@ -28,11 +28,11 @@ class GraphContracts:
     @classmethod
     def build(
         cls,
-        store: "WorkflowStore",
+        store: WorkflowStore,
         *,
         workflow_version: int | None = None,
         graph: Mapping[str, Any] | None = None,
-    ) -> "GraphContracts":
+    ) -> GraphContracts:
         raw_graph, version, records = cls._resolve(store, workflow_version, graph)
         raw_nodes = {
             str(node["name"]): dict(node)
@@ -60,7 +60,7 @@ class GraphContracts:
 
     @staticmethod
     def _resolve(
-        store: "WorkflowStore",
+        store: WorkflowStore,
         workflow_version: int | None,
         graph: Mapping[str, Any] | None,
     ) -> tuple[Mapping[str, Any], int, dict[str, Mapping[str, Any]]]:

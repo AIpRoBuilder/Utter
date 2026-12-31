@@ -8,6 +8,7 @@
 # Modified 2026-12-11: report the contract and engine action-protocol versions from describe/verify.
 # Modified 2026-12-16: rebrand to Utter for the Utter distribution.
 # Modified 2026-12-19: expose backward attribution sessions, evaluation contracts and improvement sessions.
+# Modified 2026-12-26: sort evaluation imports for Ruff.
 """The workflow builder: a deterministic pipeline a host coding agent drives.
 
 Utter no longer writes code. A build is a native ag_ui_workflow run whose gate steps
@@ -380,8 +381,8 @@ class WorkflowBuilder:
         evaluator: Any = None,
     ) -> dict[str, Any]:
         """Ask an evaluator to score the run; returns its contract or its report."""
-        from utter_core.evaluate.evaluation_request import EvaluationRequest
         from utter_core.evaluate.agent_evaluator import AgentEvaluator
+        from utter_core.evaluate.evaluation_request import EvaluationRequest
         from utter_core.observe.trace import RunTrace
 
         self._require_integrity(workflow_id, include_service=False)
@@ -422,8 +423,8 @@ class WorkflowBuilder:
         submission: Mapping[str, Any],
     ) -> dict[str, Any]:
         """Submit agent results for a pending evaluation; completes it or resumes an improvement session."""
-        from utter_core.evaluate.evaluation_request import EvaluationRequest
         from utter_core.evaluate.agent_evaluator import AgentEvaluator
+        from utter_core.evaluate.evaluation_request import EvaluationRequest
         from utter_core.improve.session import ImprovementSession
 
         self._require_integrity(workflow_id, include_service=False)

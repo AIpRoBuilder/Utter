@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from utter_core.observe.graph_contracts import GraphContracts
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 
 class DataLineage:
-    def __init__(self, contracts: "GraphContracts", trace: "RunTrace | None" = None) -> None:
+    def __init__(self, contracts: GraphContracts, trace: RunTrace | None = None) -> None:
         self.contracts = contracts
         self.trace = trace
         self.node_fields: dict[str, list[str]] = {}

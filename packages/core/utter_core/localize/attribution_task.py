@@ -30,7 +30,7 @@ class AttributionTask(Record):
         return {**asdict(self), "output_execution_nodes": self.output_execution_nodes}
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "AttributionTask":
+    def from_dict(cls, data: Mapping[str, Any]) -> AttributionTask:
         task = super().from_dict(data)
         outputs = data.get("output_execution_nodes")
         if outputs and not task.graph_scope.output_execution_nodes:

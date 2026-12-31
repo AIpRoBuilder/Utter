@@ -230,7 +230,7 @@ class RunTrace:
         self.protocol_version = int(protocol_version)
 
     @classmethod
-    def load(cls, workflow_root: str | os.PathLike[str], run_id: str) -> "RunTrace":
+    def load(cls, workflow_root: str | os.PathLike[str], run_id: str) -> RunTrace:
         root = Path(workflow_root).expanduser().resolve()
         if not _SAFE_ID.match(run_id or ""):
             raise ValueError("run_id must be a plain run identifier")
@@ -282,7 +282,7 @@ class RunTrace:
         )
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any], *, root: Path | None = None) -> "RunTrace":
+    def from_dict(cls, data: Mapping[str, Any], *, root: Path | None = None) -> RunTrace:
         nodes = {
             str(node["step_id"]): dict(node)
             for node in (data.get("nodes") or [])

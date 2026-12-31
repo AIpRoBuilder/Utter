@@ -10,8 +10,8 @@ import uuid
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from utter_core.evaluate.evaluation_request import EvaluationRequest
 from utter_core.evaluate.agent_evaluator import AgentEvaluator
+from utter_core.evaluate.evaluation_request import EvaluationRequest
 from utter_core.evaluate.evaluator import Evaluator
 from utter_core.improve.candidate_runner import CandidateRunner
 from utter_core.improve.gate import VersionGate
@@ -26,7 +26,7 @@ class ImprovementSession:
 
     def __init__(
         self,
-        store: "WorkflowStore",
+        store: WorkflowStore,
         session_id: str,
         *,
         evaluator: Evaluator | None = None,
@@ -51,7 +51,7 @@ class ImprovementSession:
         return self._reduce(self.events)
 
     @classmethod
-    def state_of(cls, store: "WorkflowStore", session_id: str) -> dict[str, Any]:
+    def state_of(cls, store: WorkflowStore, session_id: str) -> dict[str, Any]:
         state = cls._reduce(store.load_improvement_events(session_id))
         state["session_id"] = state["session_id"] or session_id
         return state
@@ -164,7 +164,7 @@ class ImprovementSession:
     @classmethod
     def start(
         cls,
-        store: "WorkflowStore",
+        store: WorkflowStore,
         *,
         intent: str = "",
         suite_id: str,
@@ -177,7 +177,7 @@ class ImprovementSession:
         min_gain: float | None = None,
         trace: RunTrace | Mapping[str, Any] | None = None,
         expected: Any = None,
-    ) -> "ImprovementSession":
+    ) -> ImprovementSession:
         snapshot = store.latest_workflow()
         if snapshot is None:
             raise ValueError("workflow has no published snapshot; finish a build first")
@@ -246,7 +246,7 @@ class ImprovementSession:
         return session
 
     @staticmethod
-    def _graph_for_version(store: "WorkflowStore", version: int) -> dict[str, Any]:
+    def _graph_for_version(store: WorkflowStore, version: int) -> dict[str, Any]:
         if version:
             snapshot = store.workflow_snapshot(version)
             if snapshot is not None:

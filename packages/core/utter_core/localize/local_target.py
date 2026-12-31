@@ -22,7 +22,7 @@ class LocalTarget(Record):
     source: str = "user_feedback"
     assumptions: list[str] = field(default_factory=list)
 
-    def conflicts_with(self, other: "LocalTarget") -> bool:
+    def conflicts_with(self, other: LocalTarget) -> bool:
         return (
             self.expected_output is not None
             and other.expected_output is not None

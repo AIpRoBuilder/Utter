@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 
 class CandidateRunner:
-    def __init__(self, store: "WorkflowStore", candidate: Mapping[str, Any], *, suite: EvalSuite) -> None:
+    def __init__(self, store: WorkflowStore, candidate: Mapping[str, Any], *, suite: EvalSuite) -> None:
         self.store = store
         self.candidate = dict(candidate)
         self.candidate_id = str(candidate["candidate_id"])

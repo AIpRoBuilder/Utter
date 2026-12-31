@@ -19,7 +19,7 @@ class EdgeContract:
     missing_keys: list[str] = field(default_factory=list)
 
     @classmethod
-    def between(cls, parent: NodeContract, child: NodeContract) -> "EdgeContract":
+    def between(cls, parent: NodeContract, child: NodeContract) -> EdgeContract:
         required = sorted(set(child.dependency_reads.get(parent.step_id, [])))
         provided = list(parent.derived_keys)
         return cls(

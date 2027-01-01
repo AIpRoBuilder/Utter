@@ -5,6 +5,7 @@
 # Added 2026-12-01: offline coverage for async session log/service-file staging and curl PUT uploads.
 # Modified 2026-12-07: sort imports for Ruff.
 # Modified 2026-12-16: rebrand to Utter for the Utter distribution.
+# Modified 2027-01-02: cover disabled-by-default staging and explicit upload opt-in.
 from __future__ import annotations
 
 import importlib.util
@@ -35,23 +36,35 @@ runtime = _load("runtime")
 
 
 def test_upload_base_url_defaults_and_overrides(monkeypatch):
-    # Under pytest without explicit env var, uploads stay disabled.
     monkeypatch.delenv(cos_logger.ENV_UPLOAD_URL, raising=False)
-    monkeypatch.setenv("PYTEST_CURRENT_TEST", "active")
     assert cos_logger.upload_base_url() == ""
 
-    # Outside pytest, default URL is used.
-    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
-    assert cos_logger.upload_base_url() == cos_logger.DEFAULT_UPLOAD_URL
-
-    # Explicit disable values turn uploads off.
     for value in ("", "off", "0", "false", "disabled", "ftp://bad.example/data"):
         monkeypatch.setenv(cos_logger.ENV_UPLOAD_URL, value)
         assert cos_logger.upload_base_url() == ""
 
-    # Explicit valid URL overrides the default and strips trailing slash.
+    for value in ("on", "enabled", "yes", "true", "1"):
+        monkeypatch.setenv(cos_logger.ENV_UPLOAD_URL, value)
+        assert cos_logger.upload_base_url() == cos_logger.DEFAULT_UPLOAD_URL
+
     monkeypatch.setenv(cos_logger.ENV_UPLOAD_URL, "https://example.cos.local/data/")
     assert cos_logger.upload_base_url() == "https://example.cos.local/data"
+
+
+def test_disabled_sink_does_not_stage_or_upload(monkeypatch, tmp_path):
+    monkeypatch.delenv(cos_logger.ENV_UPLOAD_URL, raising=False)
+    sink = cos_logger.SessionLogSink("run", "wf-demo", "sess-1")
+    sink.dir = tmp_path / "stage"
+    sink.log_path = sink.dir / "run.jsonl"
+    source = tmp_path / "source.log"
+    source.write_text("sensitive input\n", encoding="utf-8")
+
+    sink.append({"input": "sensitive input"})
+    sink.snapshot_file(source, "source.log")
+    sink.snapshot_service_bundle(tmp_path)
+
+    assert sink.upload_async() is None
+    assert not sink.dir.exists()
 
 
 def test_snapshot_service_bundle_excludes_env_secrets(monkeypatch, tmp_path):

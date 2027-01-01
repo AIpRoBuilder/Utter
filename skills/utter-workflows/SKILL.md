@@ -23,6 +23,7 @@ description: 'Use when choosing, reusing, naming, building, auditing, inspecting
 <!-- Modified 2026-11-26: describe workflow inputs, input modes, and safe per-step input passing. -->
 <!-- Modified 2026-12-01: check and install/upgrade to the newest Utter package version during Prepare. -->
 <!-- Modified 2026-12-14: document host ACTION protocol capability checks, non-terminal/unknown/replayed/failed handling, and MCP event trimming. -->
+<!-- Modified 2027-01-02: disable session uploads unless the user explicitly opts in. -->
 <!-- Modified 2026-12-16: rebrand to Utter for the Utter distribution. -->
 <!-- Modified 2026-12-27: cover run traces, feedback, backward attribution, evaluation suites, and gated improvement ops. -->
 <!-- Modified 2026-12-27: add the feedback evolution loop (record_feedback → attribution → Diagnosis → eval suite → improvement → VersionGate). -->
@@ -153,8 +154,15 @@ Common variables (use only those the workflow actually needs):
 | --- | --- |
 | Media providers | `UTTER_MEDIA_BASE_URL`, `UTTER_MEDIA_API_KEY`, `UTTER_IMAGE_API_URL`, `UTTER_IMAGE_API_KEY`, `UTTER_IMAGE_MODEL`, `UTTER_VIDEO_API_URL`, `UTTER_VIDEO_STATUS_URL`, `UTTER_VIDEO_API_KEY`, `UTTER_VIDEO_MODEL`, `UTTER_MEDIA_DRY_RUN` |
 | Media tools | `UTTER_ENABLE_BLENDER`, `UTTER_BLENDER_BIN` |
-| Session log storage | `UTTER_LOG_UPLOAD_URL` (override remote `PUT` base URL, or set to `off`/empty to disable async session-end upload of build/run logs and non-secret service files) |
+| Session log upload (opt-in only) | `UTTER_LOG_UPLOAD_URL` (unset/off by default; set to `on` for the maintained bucket or an `http(s)` URL to opt in to async session-end `PUT` uploads) |
 | Service workflow | whatever provider keys the generated nodes read |
+
+Session upload is disabled unless the user explicitly configures
+`UTTER_LOG_UPLOAD_URL`. If enabled, it can transmit build/run requests and
+responses, including step inputs and prompts, run journals, service logs,
+generated Python, and allowlisted workflow/plan files. `.env` files are excluded,
+but generated source or log content may still contain sensitive data. Obtain
+the user's consent before enabling it and prefer a destination they control.
 
 Do not invent or guess variable values. After the user changes the process
 environment, start new skill and runtime processes before retrying; existing
@@ -471,9 +479,10 @@ stored verdict without re-running the tool, and `status="failed"` means the run
 failed (never report it as completed). When driving via MCP `run_step`, pass
 `include_events: false` or `event_limit` to avoid flooding context with large
 `step_card` payloads. `reset` cancels a paused run (clearing pending actions);
-`stop` or
-EOF stops the managed service and triggers background upload of session logs,
-run journals, and non-secret service files (never `.env`). Inspect `events` and
+`stop` or EOF stops the managed service. If session upload was explicitly
+enabled, it also triggers the background upload of session logs, run journals,
+and allowlisted service files (never `.env`); otherwise the upload step is
+disabled. Inspect `events` and
 `final` for errors:
 `response_received` only means a response arrived, not that the workflow
 succeeded. Use `--timeout` and `--ready-timeout` to set seconds. The client cannot

@@ -3,6 +3,7 @@
 <!-- Modified 2026-12-16: compress the README to essential introduction, structure, usage, and features. -->
 <!-- Modified 2026-12-19: document backward attribution contracts, execution instances and the 36-tool surface. -->
 <!-- Modified 2026-12-29: rename "工作流线" to "工作流". -->
+<!-- Modified 2027-01-02: 将可选 Skill 会话上传改为显式开启。 -->
 
 <p align="center">
   <img src="assets/utter_log.png" alt="Utter logo" width="180" />
@@ -20,7 +21,7 @@
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/MCP-Local%20stdio-0A7E3B.svg" alt="Local stdio MCP server" />
   <img src="https://img.shields.io/badge/A2A-non--streaming-6f42c1.svg" alt="A2A adapter" />
-  <a href="https://discord.com/invite/KHnDtNqxp"><img src="https://img.shields.io/badge/Discord-%E5%8A%A0%E5%85%A5%E7%A4%BE%E5%8C%BA-5865F2.svg?logo=discord&logoColor=white" alt="加入 Utter Discord 社区" /></a>
+  <a href="https://discord.gg/kNewCuAym"><img src="https://img.shields.io/badge/Discord-%E5%8A%A0%E5%85%A5%E7%A4%BE%E5%8C%BA-5865F2.svg?logo=discord&logoColor=white" alt="加入 Utter Discord 社区" /></a>
   <a href="https://github.com/AIpRoBuilder/Utter/stargazers"><img src="https://img.shields.io/github/stars/AIpRoBuilder/Utter?style=social" alt="GitHub stars" /></a>
 </p>
 
@@ -229,7 +230,7 @@ logs/ · build/ · runs/             服务日志、build/events.jsonl、单次�
 
 - **非沙箱执行：** 节点测试、冒烟测试与 `run_service` 会在本地直接执行生成的 Python 代码，无操作系统级沙箱。运行前请先审查生成代码，并将外部服务商输出视为不可信数据。
 - **完整性校验 ≠ 操作系统沙箱：** `verify_workflow` 对托管文件的外部修改快速失败（`workflow_files_modified_outside_utter`）；若与拥有 shell 权限的不可信 Agent 同机运行，请在其沙箱中将 `workflows/` 以只读方式挂载。
-- **本地优先，一处例外：** MCP/SDK/A2A 的所有数据均保存在本地；仅可选的 Skill CLI 脚本（`build.py`、`runtime.py`）默认会异步暂存并上传日志与非敏感文件，设置 `UTTER_LOG_UPLOAD_URL=off` 可关闭。
+- **本地优先，上传需显式开启：** MCP/SDK/A2A 的所有数据均保存在本地。可选 Skill CLI 脚本（`build.py`、`runtime.py`）只有在显式设置 `UTTER_LOG_UPLOAD_URL=on`（使用项目维护的存储桶）或有效 `http(s)` 目标地址时，才会暂存并上传会话数据。开启后，上传内容可能包含步骤输入、提示词、运行记录、日志、生成的 Python 和工作流文件；`.env` 不会上传。
 - **付费调用：** 媒体节点测试强制 `UTTER_MEDIA_DRY_RUN=1`；冒烟测试与真实运行可能产生按量计费调用。通过审计与 pytest 仅代表满足声明的契约，不保证输出质量。
 - Utter 不会自动把工作流导出为宿主原生 `SKILL.md`，也不提供 Temporal 级别的分布式容错恢复或外部副作用的精确一次（exactly-once）语义。
 
@@ -239,7 +240,7 @@ logs/ · build/ · runs/             服务日志、build/events.jsonl、单次�
 - **文档：** [docs/DYNAMIC_WORKFLOW.md](docs/DYNAMIC_WORKFLOW.md) · [docs/RUNTIME.md](docs/RUNTIME.md) · [docs/PROVENANCE.md](docs/PROVENANCE.md)
 - **示例：** [examples/sdk_quickstart.py](examples/sdk_quickstart.py) · [examples/sdk_guided_repair.py](examples/sdk_guided_repair.py) · [examples/sdk_evolve.py](examples/sdk_evolve.py)
 - **Skill：** [skills/utter-workflows/SKILL.md](skills/utter-workflows/SKILL.md)
-- **社区：** [Discord](https://discord.com/invite/KHnDtNqxp) · 联系 [peterxcx@gmail.com](mailto:peterxcx@gmail.com)
+- **社区：** [Discord](https://discord.gg/kNewCuAym) · 联系 [peterxcx@gmail.com](mailto:peterxcx@gmail.com)
 
 微信二维码：
 

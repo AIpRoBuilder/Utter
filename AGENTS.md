@@ -1,4 +1,4 @@
-# FlowX attribution and provenance
+# Utter attribution and provenance
 
 - This project is Apache-2.0 licensed. Licensed copying, forking, modification,
   and commercial use are allowed; do not introduce anti-copy runtime behavior.

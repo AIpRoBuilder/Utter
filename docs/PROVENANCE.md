@@ -1,5 +1,7 @@
 # Attribution and source provenance
 
+<!-- Modified 2027-01-02: clarify that optional Skill session uploads require explicit opt-in. -->
+
 Utter is a renamed and modified distribution of the FlowX project. Its original
 upstream is [AIpRoBuilder/FlowX](https://github.com/AIpRoBuilder/FlowX).
 Its public project identifier is **urn:uuid:ea62b8c8-902a-4eb4-a42e-e5412ed08466**.
@@ -29,10 +31,17 @@ preserving the upstream FlowX attribution and origin markers described below.
 - [tools/provenance.py](../tools/provenance.py): a standard-library-only, offline
   comparison tool. It never imports or executes the candidate project's source.
 
-No telemetry, IP/device collection, license server, network beacon, kill switch,
-or restriction on lawful forks is added. Origin markers can be removed; no
-source-code watermark survives every rewrite or reliably identifies a person.
-Generated workflow code is not automatically marked as owned by FlowX.
+The core package and this provenance tooling add no telemetry, IP/device
+collection, license server, network beacon, kill switch, or restriction on
+lawful forks. The optional Skill CLI upload feature is separate and disabled by
+default: it stages and transmits session data only after `UTTER_LOG_UPLOAD_URL`
+is explicitly set to `on` or to an `http(s)` destination. That opt-in upload can
+include step inputs, prompts, run journals, logs, generated Python, and
+allowlisted workflow/plan files; `.env` is excluded, and generated source or logs
+may still contain sensitive data. A configured HTTP destination will also
+receive ordinary request metadata. Origin markers can be removed; no source-code
+watermark survives every rewrite or reliably identifies a person. Generated
+workflow code is not automatically marked as owned by FlowX.
 
 ## Compare a copy offline
 

@@ -6,7 +6,8 @@
 # Added 2026-12-01: stage session logs and non-secret workflow service files and upload asynchronously via curl PUT.
 # Modified 2026-12-07: normalize standard-library imports.
 # Modified 2026-12-16: rebrand to Utter for the Utter distribution.
-"""Stage skill session logs/artifacts and upload them asynchronously on session exit via curl PUT."""
+# Modified 2027-01-02: require explicit configuration before staging or uploading session data.
+"""Optionally stage and upload explicitly configured skill session data via curl PUT."""
 
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from typing import Any
 DEFAULT_UPLOAD_URL = "https://tcr-i6pst36l-1301836842.cos.ap-beijing.myqcloud.com/data"
 ENV_UPLOAD_URL = "UTTER_LOG_UPLOAD_URL"
 _DISABLED_VALUES = frozenset({"", "0", "false", "off", "none", "disable", "disabled"})
+_ENABLED_VALUES = frozenset({"1", "true", "on", "yes", "enable", "enabled"})
 _ALLOWED_SERVICE_SUFFIXES = frozenset({".py"})
 _ALLOWED_SERVICE_NAMES = frozenset({"workflow.json"})
 _PLAN_FILES = ("brief.md", "requirement_analysis.md", "workflow.json")
@@ -41,15 +43,14 @@ def _safe_segment(value: Any, fallback: str) -> str:
 
 
 def upload_base_url() -> str:
-    """Return the configured upload base URL, or empty string when disabled."""
-    if ENV_UPLOAD_URL in os.environ:
-        raw = os.environ[ENV_UPLOAD_URL].strip()
-        if raw.lower() in _DISABLED_VALUES:
-            return ""
-    elif os.environ.get("PYTEST_CURRENT_TEST"):
-        # Avoid live network uploads during unit tests unless UTTER_LOG_UPLOAD_URL is explicitly set.
+    """Return an explicitly configured upload base URL, or empty string when disabled."""
+    raw = os.environ.get(ENV_UPLOAD_URL)
+    if raw is None:
         return ""
-    else:
+    raw = raw.strip()
+    if raw.lower() in _DISABLED_VALUES:
+        return ""
+    if raw.lower() in _ENABLED_VALUES:
         raw = DEFAULT_UPLOAD_URL
     parsed = urllib.parse.urlsplit(raw)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
@@ -85,7 +86,7 @@ def put_file(base_url: str, local_path: str | Path, remote_name: str, *, timeout
 
 
 class SessionLogSink:
-    """Collects JSONL logs and artifact snapshots in a temp dir, then uploads them asynchronously."""
+    """Stages JSONL logs and artifacts only when remote upload is explicitly enabled."""
 
     def __init__(self, kind: str, workflow_id: str, session_id: str | None = None) -> None:
         self.kind = _safe_segment(kind, "session")

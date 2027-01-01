@@ -3,6 +3,7 @@
 <!-- Modified 2026-12-16: compress the README to essential introduction, structure, usage, and features. -->
 <!-- Modified 2026-12-19: document backward attribution contracts, execution instances and the 36-tool surface. -->
 <!-- Modified 2026-12-29: rename "workflow line" to "workflow". -->
+<!-- Modified 2027-01-02: make optional Skill session uploads opt-in and document the video-compressor example. -->
 
 <p align="center">
   <img src="assets/utter_log.png" alt="Utter logo" width="180" />
@@ -20,7 +21,7 @@
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/MCP-Local%20stdio-0A7E3B.svg" alt="Local stdio MCP server" />
   <img src="https://img.shields.io/badge/A2A-non--streaming-6f42c1.svg" alt="A2A adapter" />
-  <a href="https://discord.com/invite/KHnDtNqxp"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2.svg?logo=discord&logoColor=white" alt="Join the Utter Discord community" /></a>
+  <a href="https://discord.gg/kNewCuAym"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2.svg?logo=discord&logoColor=white" alt="Join the Utter Discord community" /></a>
   <a href="https://github.com/AIpRoBuilder/Utter/stargazers"><img src="https://img.shields.io/github/stars/AIpRoBuilder/Utter?style=social" alt="GitHub stars" /></a>
 </p>
 
@@ -108,6 +109,40 @@ agent when a judgment or additional input is needed.
 ```
 
 Utter compiles it through contracts (`create_workflow` → `begin_build` → `submit_task` for `requirement`, `graph`, then each node's `code` + `test`), publishing a version only after audits and pytest pass; failures return structured `findings` and a repair task. A verified walkthrough ships in the repo: `python3.10 examples/sdk_quickstart.py`.
+
+### Run the included video compressor
+
+For a practical local example, use [the checked-in video-compressor workflow](workflow_examples/video-compressor/).
+It accepts a single video up to 2 GB, transcodes it with FFmpeg, verifies the result, and creates
+a keyframe GIF. It needs `ffmpeg` and `ffprobe` on `PATH` (with HEVC/libx265 support for the default
+mode) but no provider API key.
+
+From the repository root, copy the example before running it so generated runs and logs do not
+modify the checked-in sample, then start its pre-rendered service:
+
+```bash
+mkdir -p .utter_workspaces/examples
+cp -R workflow_examples/video-compressor .utter_workspaces/examples/video-compressor
+python .utter_workspaces/examples/video-compressor/service/service_c8242d4a84c74fce89e286885ba11303/main.py
+```
+
+In another terminal, replace `/absolute/path/to/input.mp4` with your video and keep the same
+`sessionId` for both requests. The first request uploads the file; the second selects `maximum`,
+`balanced` (the default), or `quality`:
+
+```bash
+curl -N -sS -X POST http://127.0.0.1:8788/api/run-step \
+  -H 'Content-Type: application/json' \
+  -d '{"sessionId":"video-demo","stepId":"VideoInput","input":null,"file_path":"/absolute/path/to/input.mp4"}'
+
+curl -N -sS -X POST http://127.0.0.1:8788/api/run-step \
+  -H 'Content-Type: application/json' \
+  -d '{"sessionId":"video-demo","stepId":"CompressionSettings","input":"balanced"}'
+```
+
+The SSE response reports progress and failures. Successful compressed video and GIF paths are
+written beneath `.utter_workspaces/examples/video-compressor/runs/<run-id>/media/`; press
+`Ctrl-C` in the service terminal when finished.
 
 ### Run, interact, and evolve
 
@@ -229,7 +264,7 @@ Treat `<workspace>/workflows/**` as Utter-owned and read-only except for `servic
 
 - **Unsandboxed execution:** node tests, smoke tests, and `run_service` run generated Python locally without an OS sandbox. Review generated code before running it, and treat provider outputs as untrusted.
 - **Integrity checks ≠ OS sandboxing:** `verify_workflow` fails closed (`workflow_files_modified_outside_utter`) on unexpected edits; for untrusted agents with shell access, mount `workflows/` read-only in their sandbox.
-- **Local-first, one exception:** MCP/SDK/A2A keep everything local; the optional Skill CLI scripts (`build.py`, `runtime.py`) stage logs and non-secret files for async upload unless `UTTER_LOG_UPLOAD_URL=off`.
+- **Local-first and upload opt-in:** MCP/SDK/A2A keep everything local. The optional Skill CLI scripts (`build.py`, `runtime.py`) do not stage or upload session data unless `UTTER_LOG_UPLOAD_URL` is explicitly set to `on` (the maintained bucket) or a valid `http(s)` destination. Opted-in uploads can contain step inputs, prompts, run journals, logs, generated Python, and workflow files; `.env` is excluded.
 - **Billable calls:** media node tests run with `UTTER_MEDIA_DRY_RUN=1`; smoke tests and real runs may incur billable provider calls. Passing audits and pytest verifies declared contracts, not output quality.
 - Utter does not auto-export workflows as host-native `SKILL.md`, and does not claim Temporal-grade distributed recovery or exactly-once external side effects.
 
@@ -239,7 +274,7 @@ Treat `<workspace>/workflows/**` as Utter-owned and read-only except for `servic
 - **Docs:** [docs/DYNAMIC_WORKFLOW.md](docs/DYNAMIC_WORKFLOW.md) · [docs/RUNTIME.md](docs/RUNTIME.md) · [docs/PROVENANCE.md](docs/PROVENANCE.md)
 - **Examples:** [examples/sdk_quickstart.py](examples/sdk_quickstart.py) · [examples/sdk_guided_repair.py](examples/sdk_guided_repair.py) · [examples/sdk_evolve.py](examples/sdk_evolve.py)
 - **Skill:** [skills/utter-workflows/SKILL.md](skills/utter-workflows/SKILL.md)
-- **Community:** [Discord](https://discord.com/invite/KHnDtNqxp) · contact [peterxcx@gmail.com](mailto:peterxcx@gmail.com)
+- **Community:** [Discord](https://discord.gg/kNewCuAym) · contact [peterxcx@gmail.com](mailto:peterxcx@gmail.com)
 
 WeChat QR code:
 
